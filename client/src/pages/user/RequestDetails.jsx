@@ -11,6 +11,8 @@ import { ArrowLeft, User, MapPin, Calendar, Users, Car, Info, Clock, CheckCircle
 import toast from 'react-hot-toast';
 import RequestActions from '../../components/requests/RequestActions';
 import api from '../../services/api';
+import DriverLogCard from '../../components/common/DriverLogCard';
+import { stripDriverLog } from '../../utils/driverLog';
 
 const RequestDetails = () => {
   const { id } = useParams();
@@ -93,6 +95,8 @@ const RequestDetails = () => {
 
   if (loading) return <DashboardLayout><SkeletonDetail fields={8} /></DashboardLayout>;
   if (!request) return <DashboardLayout><div className="text-center py-12"><p className="text-gray-500">Request not found</p></div></DashboardLayout>;
+
+  const purpose = stripDriverLog(request.purpose);
 
   // Check if current user is the request owner
   const isOwner = request.user_id === user.id;
@@ -188,14 +192,14 @@ const RequestDetails = () => {
               </div>
               <div className="mt-4">
                 <p className="text-sm text-gray-500 mb-1">Purpose</p>
-                <p className="font-medium text-gray-900">{request.purpose?.split('\n\n[Guest Details]:')[0].split('\n\n[Special Requirements]:')[0]}</p>
+                <p className="font-medium text-gray-900">{purpose?.split('\n\n[Guest Details]:')[0].split('\n\n[Special Requirements]:')[0]}</p>
               </div>
 
-              {(request.special_requirements || request.purpose?.includes('[Special Requirements]:')) && (
+              {(request.special_requirements || purpose?.includes('[Special Requirements]:')) && (
                 <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
                   <p className="text-sm text-amber-800 font-semibold mb-1">Special Requirements</p>
                   <p className="text-amber-900">
-                    {request.special_requirements || request.purpose?.split('\n\n[Special Requirements]:\n')[1]}
+                    {request.special_requirements || purpose?.split('\n\n[Special Requirements]:\n')[1]}
                   </p>
                 </div>
               )}
@@ -226,7 +230,7 @@ const RequestDetails = () => {
                 </div>
               </div>
 
-              {request.purpose?.includes('[Guest Details]:') && (
+              {purpose?.includes('[Guest Details]:') && (
                 <div className="mt-6 pt-6 border-t border-gray-100">
                   <p className="text-xs font-bold text-blue-600 mb-3 uppercase tracking-wider flex items-center gap-2">
                     <User className="w-4 h-4" />
@@ -235,11 +239,11 @@ const RequestDetails = () => {
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <p className="text-xs text-gray-500 mb-1">Guest Name</p>
-                      <p className="font-medium text-gray-900">{request.purpose.split('\n\n[Guest Details]:\n')[1]?.split('\nContact: ')[0].replace('Name: ', '') || 'N/A'}</p>
+                      <p className="font-medium text-gray-900">{purpose.split('\n\n[Guest Details]:\n')[1]?.split('\nContact: ')[0].replace('Name: ', '') || 'N/A'}</p>
                     </div>
                     <div>
                       <p className="text-xs text-gray-500 mb-1">Contact No.</p>
-                      <p className="font-medium text-gray-900">{request.purpose.split('\nContact: ')[1]?.split('\n\n[Special Requirements]:')[0] || 'N/A'}</p>
+                      <p className="font-medium text-gray-900">{purpose.split('\nContact: ')[1]?.split('\n\n[Special Requirements]:')[0] || 'N/A'}</p>
                     </div>
                   </div>
                 </div>
@@ -308,6 +312,8 @@ const RequestDetails = () => {
                 </div>
               </div>
             )}
+
+            <DriverLogCard request={request} />
           </div>
 
           {/* Sidebar */}

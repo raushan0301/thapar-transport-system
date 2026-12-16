@@ -1,5 +1,6 @@
 const ExcelJS = require('exceljs');
 const { supabase } = require('../config/database');
+const { stripDriverLog } = require('../utils/driverLog');
 
 /**
  * Generate Excel export for transport requests
@@ -80,7 +81,7 @@ const generateRequestsExcel = async (filters = {}) => {
             date_of_visit: new Date(request.date_of_visit).toLocaleDateString('en-IN'),
             time_of_visit: request.time_of_visit,
             place_of_visit: request.place_of_visit,
-            purpose: request.purpose,
+            purpose: stripDriverLog(request.purpose),
             number_of_persons: request.number_of_persons,
             status: request.current_status.replace(/_/g, ' ').toUpperCase(),
             vehicle_number: request.vehicle?.vehicle_number || 'Not Assigned',

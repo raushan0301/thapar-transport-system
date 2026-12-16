@@ -10,6 +10,7 @@ import { formatDate } from '../../utils/helpers';
 import { createNotification, notifyAdmins } from '../../services/requestService';
 import { ArrowLeft, User, MapPin, Calendar, Users, FileText, Clock, Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { stripDriverLog } from '../../utils/driverLog';
 
 const HeadReviewRequest = () => {
     const { id } = useParams();
@@ -130,7 +131,11 @@ const HeadReviewRequest = () => {
     };
 
     if (loading) return <DashboardLayout><div className="flex justify-center items-center h-64"><Loader size="lg" /></div></DashboardLayout>;
-    if (!request) return <DashboardLayout><div className="text-center py-12"><p className="text-gray-500">Request not found</p></div></DashboardLayout>;    return (
+    if (!request) return <DashboardLayout><div className="text-center py-12"><p className="text-gray-500">Request not found</p></div></DashboardLayout>;
+
+    const purpose = stripDriverLog(request.purpose);
+
+    return (
         <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
             <DashboardLayout>
                 {/* Header */}
@@ -210,13 +215,13 @@ const HeadReviewRequest = () => {
                                 </div>
                                     <div>
                                         <p className="text-sm text-gray-500 mb-1">Purpose</p>
-                                        <p className="font-medium text-gray-900">{request.purpose?.split('\n\n[Guest Details]:')[0].split('\n\n[Special Requirements]:')[0]}</p>
+                                        <p className="font-medium text-gray-900">{purpose?.split('\n\n[Guest Details]:')[0].split('\n\n[Special Requirements]:')[0]}</p>
                                     </div>
-                                    {(request.special_requirements || request.purpose?.includes('[Special Requirements]:')) && (
+                                    {(request.special_requirements || purpose?.includes('[Special Requirements]:')) && (
                                         <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
                                             <p className="text-sm text-amber-800 font-semibold mb-1">Special Requirements</p>
                                             <p className="text-amber-900">
-                                                {request.special_requirements || request.purpose?.split('\n\n[Special Requirements]:\n')[1]}
+                                                {request.special_requirements || purpose?.split('\n\n[Special Requirements]:\n')[1]}
                                             </p>
                                         </div>
                                     )}
@@ -249,17 +254,17 @@ const HeadReviewRequest = () => {
                                     </div>
                                 </div>
 
-                                {request.purpose?.includes('[Guest Details]:') && (
+                                {purpose?.includes('[Guest Details]:') && (
                                     <div className="mt-4 pt-4 border-t border-gray-100">
                                         <p className="text-xs font-bold text-amber-600 mb-2 uppercase tracking-wider">Guest Information</p>
                                         <div className="grid grid-cols-2 gap-4">
                                             <div>
                                                 <p className="text-xs text-gray-500 mb-0.5">Guest Name</p>
-                                                <p className="font-medium text-gray-900">{request.purpose.split('\n\n[Guest Details]:\n')[1]?.split('\nContact: ')[0].replace('Name: ', '') || 'N/A'}</p>
+                                                <p className="font-medium text-gray-900">{purpose.split('\n\n[Guest Details]:\n')[1]?.split('\nContact: ')[0].replace('Name: ', '') || 'N/A'}</p>
                                             </div>
                                             <div>
                                                 <p className="text-xs text-gray-500 mb-0.5">Contact No.</p>
-                                                <p className="font-medium text-gray-900">{request.purpose.split('\nContact: ')[1]?.split('\n\n[Special Requirements]:')[0] || 'N/A'}</p>
+                                                <p className="font-medium text-gray-900">{purpose.split('\nContact: ')[1]?.split('\n\n[Special Requirements]:')[0] || 'N/A'}</p>
                                             </div>
                                         </div>
                                     </div>

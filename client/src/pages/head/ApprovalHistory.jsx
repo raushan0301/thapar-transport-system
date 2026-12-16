@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { formatDate, formatTime } from '../../utils/helpers';
 import { History } from 'lucide-react';
+import { stripDriverLog } from '../../utils/driverLog';
 
 const ApprovalHistory = () => {
   const { user } = useAuth();
@@ -175,8 +176,8 @@ const ApprovalHistory = () => {
                       {request.department?.toUpperCase() || '-'}
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-900">
-                      <div className="max-w-xs truncate" title={request.purpose}>
-                        {request.purpose}
+                      <div className="max-w-xs truncate" title={stripDriverLog(request.purpose)}>
+                        {stripDriverLog(request.purpose)}
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">

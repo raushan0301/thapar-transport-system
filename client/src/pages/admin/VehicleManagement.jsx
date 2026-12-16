@@ -8,6 +8,7 @@ import Loader from '../../components/common/Loader';
 import { supabase } from '../../services/supabase';
 import { Truck, Plus, Search, Edit, Eye, X, User, MapPin } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { stripDriverLog } from '../../utils/driverLog';
 
 const VehicleManagement = () => {
   const [vehicles, setVehicles] = useState([]);
@@ -520,7 +521,7 @@ const VehicleManagement = () => {
                       </div>
                       <div className="col-span-2">
                         <span className="text-gray-500">Purpose:</span>
-                        <p className="font-medium">{assignmentDetails.purpose}</p>
+                        <p className="font-medium">{stripDriverLog(assignmentDetails.purpose)}</p>
                       </div>
                     </div>
                   </div>

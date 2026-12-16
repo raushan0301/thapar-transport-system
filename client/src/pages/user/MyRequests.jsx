@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
 import { FileText, Plus, Search, Filter } from 'lucide-react';
+import { stripDriverLog } from '../../utils/driverLog';
 
 const MyRequests = () => {
   const navigate = useNavigate();
@@ -113,7 +114,7 @@ const MyRequests = () => {
                 {filteredRequests.map((req, i) => (
                   <tr key={req.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors cursor-pointer" onClick={() => navigate(`/request/${req.id}`)} style={{ animation: 'slideRight 0.4s ease-out', animationDelay: `${i * 50}ms`, opacity: 0, animationFillMode: 'forwards' }}>
                     <td className="px-6 py-4 font-semibold text-blue-600">{req.request_number}</td>
-                    <td className="px-6 py-4 text-gray-900">{req.purpose?.substring(0, 50)}{req.purpose?.length > 50 ? '...' : ''}</td>
+                    <td className="px-6 py-4 text-gray-900">{stripDriverLog(req.purpose).substring(0, 50)}{stripDriverLog(req.purpose).length > 50 ? '...' : ''}</td>
                     <td className="px-6 py-4 text-gray-600">{formatDate(req.date_of_visit)}</td>
                     <td className="px-6 py-4"><StatusBadge status={req.current_status} /></td>
                     <td className="px-6 py-4 text-gray-600 text-sm">{formatDate(req.submitted_at)}</td>

@@ -1,6 +1,15 @@
 const express = require('express');
 const router = express.Router();
 const { supabaseAdmin, supabase } = require('../config/database');
+const { appendDriverLog } = require('../utils/driverLog');
+const logger = require('../utils/logger');
+
+const TRIP_FIELDS = '*, user:users!transport_requests_user_id_fkey(full_name, email, phone, department, designation)';
+
+const toNumber = (value) => {
+    const number = parseFloat(value);
+    return Number.isFinite(number) ? number : null;
+};
 
 /**
  * GET /api/v1/driver/trips?user_id=xxx
@@ -20,73 +29,54 @@ router.get('/trips', async (req, res) => {
             return res.status(403).json({ success: false, message: 'Unauthorized' });
         }
 
-        const db = require('../config/database').supabaseAdmin || supabase;
+        const db = supabaseAdmin || supabase;
 
-        // 1. Run driver and user lookups in parallel for better performance
-        const [
-            { data: userProfile },
-            { data: directDrv }
-        ] = await Promise.all([
-            db.from('users').select('full_name, phone, department, designation').eq('id', user_id).maybeSingle(),
-            db.from('drivers').select('*, vehicle:vehicles(*)').eq('user_id', user_id).maybeSingle()
+        // verifyToken has already loaded the caller's own profile
+        let userProfile = req.profile;
+        if (user_id !== req.user.id) {
+            ({ data: userProfile } = await db.from('users').select('*').eq('id', user_id).maybeSingle());
+        }
+
+        // The database is far from this server, so everything is asked for at once
+        const none = { data: [] };
+        const [driverResult, linkedTrips, namedTrips, notified] = await Promise.all([
+            db.from('drivers').select('*, vehicle:vehicles(*)').eq('user_id', user_id).maybeSingle(),
+            db.from('transport_requests')
+                .select(`${TRIP_FIELDS}, driver:drivers!inner(user_id)`)
+                .eq('driver.user_id', user_id),
+            userProfile?.full_name
+                ? db.from('transport_requests').select(TRIP_FIELDS).ilike('driver_name', `%${userProfile.full_name}%`)
+                : none,
+            db.from('notifications')
+                .select(`request:transport_requests(${TRIP_FIELDS})`)
+                .eq('user_id', user_id)
+                .not('related_request_id', 'is', null)
         ]);
 
-        let driverRecord = directDrv;
-        let driverId = directDrv?.id;
-
-        // 2. Logic to find driver record if direct user_id link is missing
+        // Driver accounts not linked by user_id are matched by name or phone instead
+        let driverRecord = driverResult.data;
+        let matchedTrips = none;
         if (!driverRecord && userProfile) {
-            const { data: fallbackDrv } = await db.from('drivers')
+            ({ data: driverRecord } = await db.from('drivers')
                 .select('*, vehicle:vehicles(*)')
                 .or(`full_name.ilike.%${userProfile.full_name}%,phone.eq.${userProfile.phone || 'none'}`)
-                .maybeSingle();
-            
-            if (fallbackDrv) {
-                driverRecord = fallbackDrv;
-                driverId = fallbackDrv.id;
+                .maybeSingle());
+
+            if (driverRecord) {
+                matchedTrips = await db.from('transport_requests').select(TRIP_FIELDS).eq('driver_id', driverRecord.id);
             }
         }
 
-        // 3. Fetch all potential trips concurrently
-        const queryPromises = [];
-        
-        if (driverId) {
-            queryPromises.push(db.from('transport_requests')
-                .select('*, user:users!transport_requests_user_id_fkey(full_name, email, phone, department, designation)')
-                .eq('driver_id', driverId));
-        }
-        
-        if (userProfile?.full_name) {
-            queryPromises.push(db.from('transport_requests')
-                .select('*, user:users!transport_requests_user_id_fkey(full_name, email, phone, department, designation)')
-                .ilike('driver_name', `%${userProfile.full_name}%`));
-        }
+        const failed = [linkedTrips, namedTrips, notified, matchedTrips].find(result => result.error);
+        if (failed) throw failed.error;
 
-        // Fetch notifications for referencing
-        queryPromises.push(db.from('notifications')
-            .select('related_request_id')
-            .eq('user_id', user_id)
-            .not('related_request_id', 'is', null));
-
-        const results = await Promise.all(queryPromises);
-        
         const tripMap = new Map();
-        results.forEach(res => {
-            if (res.data && Array.isArray(res.data) && res.data[0]?.place_of_visit) {
-                res.data.forEach(t => tripMap.set(t.id, t));
-            }
-        });
-
-        const notifs = results.find(res => res.data && res.data[0]?.related_request_id === undefined === false);
-        if (notifs?.data?.length > 0) {
-            const missingIds = [...new Set(notifs.data.map(n => n.related_request_id))].filter(id => !tripMap.has(id));
-            if (missingIds.length > 0) {
-                const { data: extra } = await db.from('transport_requests')
-                    .select('*, user:users!transport_requests_user_id_fkey(full_name, email, phone, department, designation)')
-                    .in('id', missingIds);
-                if (extra) extra.forEach(t => tripMap.set(t.id, t));
-            }
-        }
+        [
+            ...linkedTrips.data.map(({ driver, ...trip }) => trip),
+            ...namedTrips.data,
+            ...matchedTrips.data,
+            ...notified.data.map(n => n.request).filter(Boolean)
+        ].forEach(trip => tripMap.set(trip.id, trip));
 
         const allTrips = Array.from(tripMap.values()).sort((a, b) => {
             if (a.current_status === 'vehicle_assigned' && b.current_status !== 'vehicle_assigned') return -1;
@@ -98,7 +88,12 @@ router.get('/trips', async (req, res) => {
             success: true,
             trips: allTrips,
             driver: driverRecord,
-            profile: userProfile
+            profile: userProfile && {
+                full_name: userProfile.full_name,
+                phone: userProfile.phone,
+                department: userProfile.department,
+                designation: userProfile.designation
+            }
         });
 
     } catch (err) {
@@ -147,47 +142,36 @@ router.post('/complete-trip', async (req, res) => {
             }
         }
 
-        // 2. Format the driver log into a string to store in 'purpose' as a fallback
-        const driverLogHeader = "\n\n--- [DRIVER LOG] ---";
-        const fuelLog = fuel_consumed ? `\nFuel: ${fuel_consumed}L` : "";
-        const tollLog = tolls_parking ? `\nTolls/Parking: ₹${tolls_parking}` : "";
-        const remarkLog = remarks ? `\nDriver Remarks: ${remarks}` : "";
-        
-        const updatedPurpose = (trip.purpose || "") + driverLogHeader + fuelLog + tollLog + remarkLog;
-
-        // 3. Update Trip status and log details (Using only confirmed schema columns)
-        const updateObj = { 
-            current_status: 'travel_completed', 
+        // 2. Update trip status and meter readings
+        const updateObj = {
+            current_status: 'travel_completed',
             updated_at: new Date().toISOString(),
-            purpose: updatedPurpose,
             trip_type: trip_type || trip.trip_type
         };
-
-        // Add meter readings verified from add_travel_completion_fields.sql
         if (opening_meter) updateObj.opening_meter = parseInt(opening_meter);
         if (closing_meter) updateObj.closing_meter = parseInt(closing_meter);
         if (total_distance) updateObj.total_distance = Math.round(parseFloat(total_distance));
 
-        let { data: updatedData, error } = await db.from('transport_requests')
-            .update(updateObj)
-            .eq('id', request_id)
-            .select('*');
+        const driverLog = {
+            fuel_consumed: toNumber(fuel_consumed),
+            tolls_parking: toNumber(tolls_parking),
+            driver_remarks: remarks?.trim() || null
+        };
+        const saveTrip = (fields) => db.from('transport_requests').update(fields).eq('id', request_id).select('*');
 
-        if (error) {
-            // Ultimate Fallback: Just update status and purpose if anything else fails
-            const safeUpdate = {
-                current_status: 'travel_completed',
-                purpose: updatedPurpose + (opening_meter ? `\nOdometer: ${opening_meter} - ${closing_meter}` : ""),
-                updated_at: new Date().toISOString()
-            };
-            const { data: retryData, error: retryError } = await db.from('transport_requests')
-                .update(safeUpdate)
-                .eq('id', request_id)
-                .select('*');
-            
-            if (retryError) throw retryError;
-            updatedData = retryData;
+        // 3. Save the driver's log in its own columns
+        let { data: updatedData, error } = await saveTrip({ ...updateObj, ...driverLog });
+
+        // PGRST204 / 42703: add_driver_log_fields.sql hasn't been run on this database yet
+        if (error && ['PGRST204', '42703'].includes(error.code)) {
+            logger.warn('Driver log columns are missing, saving the log with the purpose. Run add_driver_log_fields.sql.');
+            const hasLog = Object.values(driverLog).some(value => value !== null);
+            ({ data: updatedData, error } = await saveTrip({
+                ...updateObj,
+                ...(hasLog && { purpose: appendDriverLog(trip.purpose, driverLog) })
+            }));
         }
+        if (error) throw error;
 
         let tripResult = updatedData?.[0] || trip;
 

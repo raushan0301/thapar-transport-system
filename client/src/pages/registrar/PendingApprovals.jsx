@@ -12,6 +12,7 @@ import { createNotification, notifyAdmins } from '../../services/requestService'
 import { formatDate, formatTime } from '../../utils/helpers';
 import { Clock, CheckCircle, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { stripDriverLog } from '../../utils/driverLog';
 
 const PendingApprovals = () => {
   const navigate = useNavigate();
@@ -236,8 +237,8 @@ const PendingApprovals = () => {
                       {request.department?.toUpperCase() || '-'}
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-900">
-                      <div className="max-w-xs truncate" title={request.purpose}>
-                        {request.purpose}
+                      <div className="max-w-xs truncate" title={stripDriverLog(request.purpose)}>
+                        {stripDriverLog(request.purpose)}
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">

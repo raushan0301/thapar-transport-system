@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
 import { FileText, Clock, CheckCircle2, XCircle, ArrowRight, Activity } from 'lucide-react';
+import { stripDriverLog } from '../../utils/driverLog';
 
 const HeadDashboard = () => {
   const navigate = useNavigate();
@@ -167,7 +168,7 @@ const HeadDashboard = () => {
                         <div className="flex items-center justify-between">
                           <div className="flex-1 min-w-0">
                             <p className="font-semibold text-gray-900 group-hover/item:text-amber-600 transition-colors">{request.request_number}</p>
-                            <p className="text-sm text-gray-600 truncate mt-1">{request.purpose}</p>
+                            <p className="text-sm text-gray-600 truncate mt-1">{stripDriverLog(request.purpose)}</p>
                             <p className="text-xs text-gray-500 mt-1">{formatDate(request.date_of_visit)}</p>
                           </div>
                           <div className="ml-4 transform group-hover/item:scale-110 transition-transform duration-300">

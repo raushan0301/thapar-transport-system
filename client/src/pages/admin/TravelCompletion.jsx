@@ -8,6 +8,7 @@ import { createNotification } from '../../services/requestService';
 import { CheckCircle2, Search, X, Calculator, DollarSign, Truck, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
+import { getDriverLog } from '../../utils/driverLog';
 
 const TravelCompletion = () => {
 
@@ -109,21 +110,6 @@ const TravelCompletion = () => {
     const distance = calculateDistance();
     const rate = parseFloat(formData.rate_per_km) || 0;
     return distance * rate;
-  };
-
-  const parseDriverLog = (purpose) => {
-    if (!purpose || !purpose.includes('--- [DRIVER LOG] ---')) return {};
-
-    const logSection = purpose.split('--- [DRIVER LOG] ---')[1];
-    const fuelMatch = logSection.match(/Fuel:\s*([\d.]+L)/);
-    const tollMatch = logSection.match(/Tolls\/Parking:\s*₹?([\d.]+)/);
-    const remarkMatch = logSection.match(/Driver Remarks:\s*([\s\S]+)/);
-
-    return {
-      fuel: fuelMatch ? fuelMatch[1] : null,
-      tolls: tollMatch ? tollMatch[1] : null,
-      remarks: remarkMatch ? remarkMatch[1].trim() : null
-    };
   };
 
   const validateForm = () => {
@@ -381,25 +367,23 @@ const TravelCompletion = () => {
                   </h3>
                   <div className="grid grid-cols-1 gap-2 text-sm">
                     {(() => {
-                      const logs = parseDriverLog(selectedRequest.purpose);
-                      const hasLogs = logs.fuel || logs.tolls || logs.remarks;
-
-                      if (!hasLogs && !selectedRequest.fuel_consumed && !selectedRequest.tolls_parking && !selectedRequest.driver_remarks) {
+                      const log = getDriverLog(selectedRequest);
+                      if (!log) {
                         return <p className="text-xs text-gray-400 italic">No extra logs provided by driver</p>;
                       }
 
                       return (
                         <>
-                          {(logs.fuel || selectedRequest.fuel_consumed) && (
-                            <div><span className="text-gray-500">Fuel:</span> <p className="font-bold text-blue-700">{logs.fuel || (selectedRequest.fuel_consumed + 'L')}</p></div>
+                          {log.fuel != null && (
+                            <div><span className="text-gray-500">Fuel:</span> <p className="font-bold text-blue-700">{log.fuel} L</p></div>
                           )}
-                          {(logs.tolls || selectedRequest.tolls_parking) && (
-                            <div><span className="text-gray-500">Tolls/Parking:</span> <p className="font-bold text-blue-700">₹{logs.tolls || selectedRequest.tolls_parking}</p></div>
+                          {log.tolls != null && (
+                            <div><span className="text-gray-500">Tolls/Parking:</span> <p className="font-bold text-blue-700">₹{log.tolls}</p></div>
                           )}
-                          {(logs.remarks || selectedRequest.driver_remarks) && (
+                          {log.remarks && (
                             <div className="col-span-full bg-blue-50 p-2 rounded-lg border border-blue-100 mt-1">
                               <span className="text-[10px] uppercase font-black text-blue-400">Driver Remarks:</span>
-                              <p className="text-xs italic text-blue-900 mt-1">"{logs.remarks || selectedRequest.driver_remarks}"</p>
+                              <p className="text-xs italic text-blue-900 mt-1">"{log.remarks}"</p>
                             </div>
                           )}
                         </>

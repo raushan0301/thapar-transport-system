@@ -9,6 +9,7 @@ import {
   Users, BadgeCheck, ClipboardList
 } from 'lucide-react';
 import { linkAttachment } from '../../services/cloudinaryService';
+import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverService';
 import { notifyAdmins } from '../../services/requestService';
 import TripCompletionModal from '../../components/forms/TripCompletionModal';
 import toast from 'react-hot-toast';
@@ -149,30 +150,20 @@ const TripCard = ({ trip, idx, setShowCompletionForm, actionLoading }) => {
 
 const MyAssignments = () => {
   const { profile } = useAuth();
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => getCachedDriverTrips(profile?.id));
+  const [loading, setLoading] = useState(!data);
   const [actionLoading, setActionLoading] = useState(null);
-  const [driverRecord, setDriverRecord] = useState(null);
-  const [assignments, setAssignments] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedTripForCompletion, setSelectedTripForCompletion] = useState(null);
 
+  const driverRecord = data?.driver;
+  const assignments = data?.trips || [];
+
   const fetchDriverData = useCallback(async () => {
     if (!profile) return;
-    setLoading(true);
     try {
-      let apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001/api/v1';
-      if (apiBase && !apiBase.includes('/api/v1')) apiBase = `${apiBase.replace(/\/$/, '')}/api/v1`;
-
-      const { data: { session } } = await supabase.auth.getSession();
-      const headers = session?.access_token ? { 'Authorization': `Bearer ${session.access_token}` } : {};
-
-      const response = await fetch(`${apiBase}/driver/trips?user_id=${profile.id}`, { headers });
-      const data = await response.json();
-
-      if (!data.success) throw new Error(data.message || 'Failed to fetch trips');
-      setDriverRecord(data.driver);
-      setAssignments(data.trips || []);
+      setData(await fetchDriverTrips(profile.id));
     } catch (err) {
       toast.error('Failed to load assignments.');
     } finally {
@@ -220,7 +211,8 @@ const MyAssignments = () => {
 
       toast.success('Trip completed! Sent for admin review.');
       setSelectedTripForCompletion(null);
-      setTimeout(() => fetchDriverData(), 800);
+      setLoading(true);
+      fetchDriverData();
     } catch (err) {
       toast.error('Failed to complete trip: ' + err.message);
     } finally {

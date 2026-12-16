@@ -1,6 +1,15 @@
 const { supabase } = require('../config/database');
 const { ApiError } = require('../utils/errorTypes');
 
+// Reads the user id a token claims, without checking it. Never trust this on its own.
+const claimedUserId = (token) => {
+    try {
+        return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sub || null;
+    } catch {
+        return null;
+    }
+};
+
 /**
  * Middleware to verify Supabase JWT token
  */
@@ -17,8 +26,17 @@ const verifyToken = async (req, res, next) => {
 
         const token = authHeader.substring(7); // Remove 'Bearer ' prefix
 
-        // Verify token with Supabase
-        const { data: { user }, error } = await supabase.auth.getUser(token);
+        // Use Admin client if available to bypass RLS
+        const db = require('../config/database').supabaseAdmin || supabase;
+        const loadProfile = (id) => db.from('users').select('*').eq('id', id).single();
+
+        // Verify the token with Supabase, loading the profile at the same time to save a
+        // round trip. The profile is only used once the token is proven to be that user's.
+        const claimedId = claimedUserId(token);
+        const [{ data: { user }, error }, claimedProfile] = await Promise.all([
+            supabase.auth.getUser(token),
+            claimedId ? loadProfile(claimedId) : null
+        ]);
 
         if (error || !user) {
             // Log the detailed error from Supabase for debugging
@@ -29,13 +47,8 @@ const verifyToken = async (req, res, next) => {
             throw new ApiError(401, 'Invalid or expired token');
         }
 
-        // Fetch user profile from database - Use Admin client if available to bypass RLS
-        const db = require('../config/database').supabaseAdmin || supabase;
-        const { data: profile, error: profileError } = await db
-            .from('users')
-            .select('*')
-            .eq('id', user.id)
-            .single();
+        const { data: profile, error: profileError } =
+            claimedProfile && claimedId === user.id ? claimedProfile : await loadProfile(user.id);
 
         if (profileError || !profile) {
             // Log specifically for debugging

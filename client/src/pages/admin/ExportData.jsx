@@ -9,6 +9,7 @@ import {
   Calendar, Filter, CheckCircle2, Clock, Truck, AlertCircle
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { getDriverLog, stripDriverLog } from '../../utils/driverLog';
 
 // ── IST formatter ────────────────────────────────────────────────────────────
 const fmtDate = (d) => {
@@ -65,26 +66,32 @@ const REPORT_TYPES = [
   },
 ];
 
-// ── Exact 16-column spec ──────────────────────────────────────────────────────
+// ── 16-column spec plus the driver's log ──────────────────────────────────────
 const buildRows = (records) =>
-  records.map((r, idx) => ({
-    'Sr. No.':          idx + 1,
-    'ID / Request #':   r.request_number || r.id || '—',
-    'Date of Travel':   fmtDate(r.date_of_visit),
-    'Requester Name':   r.user?.full_name || '—',
-    'Designation':      r.designation || r.user?.designation || '—',
-    'Department':       r.department   || r.user?.department  || '—',
-    'Opening Date':     fmtDate(r.submitted_at),
-    'Closing Date':     fmtDate(r.completed_at || r.updated_at),
-    'Destination (From → To)': r.place_of_visit || '—',
-    'Opening KM':       r.opening_meter  != null ? r.opening_meter  : '—',
-    'Closing KM':       r.closing_meter  != null ? r.closing_meter  : '—',
-    'Total KM':         r.total_distance != null ? r.total_distance : '—',
-    'Rate (₹/km)':      r.rate_per_km    != null ? r.rate_per_km    : '—',
-    'Total Amount (₹)': r.total_amount   != null ? r.total_amount   : '—',
-    'Type':             r.trip_type      ? (r.trip_type.charAt(0).toUpperCase() + r.trip_type.slice(1)) : '—',
-    'Purpose':          r.purpose || '—',
-  }));
+  records.map((r, idx) => {
+    const log = getDriverLog(r);
+    return {
+      'Sr. No.':          idx + 1,
+      'ID / Request #':   r.request_number || r.id || '—',
+      'Date of Travel':   fmtDate(r.date_of_visit),
+      'Requester Name':   r.user?.full_name || '—',
+      'Designation':      r.designation || r.user?.designation || '—',
+      'Department':       r.department   || r.user?.department  || '—',
+      'Opening Date':     fmtDate(r.submitted_at),
+      'Closing Date':     fmtDate(r.completed_at || r.updated_at),
+      'Destination (From → To)': r.place_of_visit || '—',
+      'Opening KM':       r.opening_meter  != null ? r.opening_meter  : '—',
+      'Closing KM':       r.closing_meter  != null ? r.closing_meter  : '—',
+      'Total KM':         r.total_distance != null ? r.total_distance : '—',
+      'Rate (₹/km)':      r.rate_per_km    != null ? r.rate_per_km    : '—',
+      'Total Amount (₹)': r.total_amount   != null ? r.total_amount   : '—',
+      'Type':             r.trip_type      ? (r.trip_type.charAt(0).toUpperCase() + r.trip_type.slice(1)) : '—',
+      'Purpose':          stripDriverLog(r.purpose) || '—',
+      'Fuel (L)':         log?.fuel    ?? '—',
+      'Tolls / Parking (₹)': log?.tolls ?? '—',
+      'Driver Remarks':   log?.remarks ?? '—',
+    };
+  });
 
 // ── Excel export (browser-safe: Blob + anchor click) ─────────────────────────
 const doExcel = (records, title) => {
@@ -409,7 +416,7 @@ const ExportData = () => {
                               </span>
                             ) : '—'}
                           </td>
-                          <td className="px-3 py-2.5 text-gray-600 max-w-40 truncate" title={r.purpose}>{r.purpose || '—'}</td>
+                          <td className="px-3 py-2.5 text-gray-600 max-w-40 truncate" title={stripDriverLog(r.purpose)}>{stripDriverLog(r.purpose) || '—'}</td>
                         </tr>
                       ))}
                     </tbody>

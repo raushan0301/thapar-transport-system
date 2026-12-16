@@ -1,6 +1,7 @@
 const PDFDocument = require('pdfkit');
 const { supabase } = require('../config/database');
 const { NotFoundError } = require('../utils/errorTypes');
+const { stripDriverLog } = require('../utils/driverLog');
 
 /**
  * Generate PDF for transport request
@@ -97,7 +98,7 @@ const generateRequestPDF = async (requestId) => {
     doc.moveDown(0.5);
     doc.text('Purpose:', { continued: false });
     doc.moveDown(0.3);
-    doc.text(request.purpose, { width: 500 });
+    doc.text(stripDriverLog(request.purpose), { width: 500 });
 
     doc.moveDown(1);
     addLine(doc.y);

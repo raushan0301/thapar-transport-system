@@ -10,6 +10,7 @@ import { supabase } from '../../services/supabase';
 import { ArrowLeft, Save, FileText, MapPin, Calendar, Users, Clock, User, Phone } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { ROLES } from '../../utils/constants';
+import { stripDriverLog } from '../../utils/driverLog';
 
 const EditRequest = () => {
     const { id } = useParams();
@@ -64,11 +65,12 @@ const EditRequest = () => {
             setRequest(data);
             setAttachments(data.attachments || []);
 
-            const cleanPurpose = data.purpose?.split('\n\n[Guest Details]:')[0].split('\n\n[Special Requirements]:')[0] || '';
-            const guestPart = data.purpose?.split('\n\n[Guest Details]:\n')[1] || '';
+            const savedPurpose = stripDriverLog(data.purpose);
+            const cleanPurpose = savedPurpose.split('\n\n[Guest Details]:')[0].split('\n\n[Special Requirements]:')[0] || '';
+            const guestPart = savedPurpose.split('\n\n[Guest Details]:\n')[1] || '';
             const guestName = guestPart.split('\nContact: ')[0].replace('Name: ', '') || '';
             const guestContact = guestPart.split('\nContact: ')[1]?.split('\n\n[Special Requirements]:')[0] || '';
-            const specialReqs = data.purpose?.split('\n\n[Special Requirements]:\n')[1] || '';
+            const specialReqs = savedPurpose.split('\n\n[Special Requirements]:\n')[1] || '';
 
             setFormData({
                 purpose: cleanPurpose,

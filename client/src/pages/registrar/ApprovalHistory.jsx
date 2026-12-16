@@ -9,6 +9,7 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { formatDate, formatTime } from '../../utils/helpers';
 import { History, Eye } from 'lucide-react';
+import { stripDriverLog } from '../../utils/driverLog';
 
 const ApprovalHistory = () => {
   const navigate = useNavigate();
@@ -193,8 +194,8 @@ const ApprovalHistory = () => {
                       <div className="text-xs text-gray-500">{approval.request?.user?.email}</div>
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-900">
-                      <div className="max-w-xs truncate" title={approval.request?.purpose}>
-                        {approval.request?.purpose || 'N/A'}
+                      <div className="max-w-xs truncate" title={stripDriverLog(approval.request?.purpose)}>
+                        {stripDriverLog(approval.request?.purpose) || 'N/A'}
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">

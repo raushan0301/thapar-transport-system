@@ -14,6 +14,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { linkAttachment } from '../../services/cloudinaryService';
+import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverService';
+import { stripDriverLog } from '../../utils/driverLog';
 import { notifyAdmins } from '../../services/requestService';
 import TripCompletionModal from '../../components/forms/TripCompletionModal';
 
@@ -41,41 +43,28 @@ const StatusPill = ({ status }) => {
 const DriverDashboard = () => {
   const { profile } = useAuth();
   const navigate = useNavigate();
-  const [driverRecord, setDriverRecord] = useState(null);
-  const [currentTrip, setCurrentTrip] = useState(null);
-  const [tripHistory, setTripHistory] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => getCachedDriverTrips(profile?.id));
+  const [loading, setLoading] = useState(!data);
   const [actionLoading, setActionLoading] = useState(false);
   const [showCompletionForm, setShowCompletionForm] = useState(null);
-  const [stats, setStats] = useState({ active: 0, pending: 0, completed: 0 });
+
+  const driverRecord = data?.driver;
+  const allTrips = data?.trips || [];
+  const withStatus = (status) => allTrips.filter(t => t.current_status === status);
+  const currentTrip = allTrips.find(t => t.current_status === 'vehicle_assigned');
+  const tripHistory = allTrips
+    .filter(t => t.current_status === 'travel_completed' || t.current_status === 'completed')
+    .slice(0, 5);
+  const stats = {
+    active: withStatus('vehicle_assigned').length,
+    pending: withStatus('travel_completed').length,
+    completed: withStatus('completed').length,
+  };
 
   const fetchDriverData = useCallback(async () => {
     if (!profile) return;
-    setLoading(true);
     try {
-      let apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001/api/v1';
-      if (apiBase && !apiBase.includes('/api/v1')) apiBase = `${apiBase.replace(/\/$/, '')}/api/v1`;
-
-      const { data: { session } } = await supabase.auth.getSession();
-      const headers = session?.access_token ? { 'Authorization': `Bearer ${session.access_token}` } : {};
-
-      const response = await fetch(`${apiBase}/driver/trips?user_id=${profile.id}`, { headers });
-      const data = await response.json();
-
-      if (!data.success) throw new Error(data.message || 'Failed to fetch dashboard data');
-
-      setDriverRecord(data.driver);
-      const allTrips = data.trips || [];
-      const active = allTrips.find(t => t.current_status === 'vehicle_assigned');
-      const history = allTrips.filter(t => t.current_status === 'travel_completed' || t.current_status === 'completed');
-
-      setCurrentTrip(active);
-      setTripHistory(history.slice(0, 5));
-      setStats({
-        active: allTrips.filter(t => t.current_status === 'vehicle_assigned').length,
-        pending: allTrips.filter(t => t.current_status === 'travel_completed').length,
-        completed: allTrips.filter(t => t.current_status === 'completed').length,
-      });
+      setData(await fetchDriverTrips(profile.id));
     } catch (err) {
       toast.error('Failed to load dashboard.');
     } finally {
@@ -118,7 +107,8 @@ const DriverDashboard = () => {
 
       toast.success('Trip completed & sent for admin review.');
       setShowCompletionForm(null);
-      setTimeout(() => fetchDriverData(), 800);
+      setLoading(true);
+      fetchDriverData();
     } catch (err) {
       toast.error('Failed to complete trip: ' + err.message);
     } finally {
@@ -264,10 +254,10 @@ const DriverDashboard = () => {
                   </div>
 
                   {/* Purpose */}
-                  {currentTrip.purpose && (
+                  {stripDriverLog(currentTrip.purpose) && (
                     <div className="px-5 py-4">
                       <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Purpose of Visit</p>
-                      <p className="text-sm text-gray-700 leading-relaxed line-clamp-2">{currentTrip.purpose}</p>
+                      <p className="text-sm text-gray-700 leading-relaxed line-clamp-2">{stripDriverLog(currentTrip.purpose)}</p>
                     </div>
                   )}
 

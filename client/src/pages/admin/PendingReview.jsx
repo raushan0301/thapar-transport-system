@@ -9,6 +9,7 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
 import { Clock, Search, Eye } from 'lucide-react';
+import { stripDriverLog } from '../../utils/driverLog';
 
 const PendingReview = () => {
   const navigate = useNavigate();
@@ -98,7 +99,7 @@ const PendingReview = () => {
                     <td className="px-6 py-4 font-semibold text-amber-600">{req.request_number}</td>
                     <td className="px-6 py-4 text-gray-900">{req.user?.full_name || 'N/A'}</td>
                     <td className="px-6 py-4 text-gray-600">{req.user?.department || req.department}</td>
-                    <td className="px-6 py-4 text-gray-900">{req.purpose?.substring(0, 40)}{req.purpose?.length > 40 ? '...' : ''}</td>
+                    <td className="px-6 py-4 text-gray-900">{stripDriverLog(req.purpose).substring(0, 40)}{stripDriverLog(req.purpose).length > 40 ? '...' : ''}</td>
                     <td className="px-6 py-4 text-gray-600">{formatDate(req.date_of_visit)}</td>
                     <td className="px-6 py-4"><StatusBadge status={req.current_status} /></td>
                     <td className="px-6 py-4">
