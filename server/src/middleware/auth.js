@@ -5,6 +5,9 @@ const { ApiError } = require('../utils/errorTypes');
  * Middleware to verify Supabase JWT token
  */
 const verifyToken = async (req, res, next) => {
+    // Already verified by an earlier middleware on this same request
+    if (req.user && req.profile) return next();
+
     try {
         const authHeader = req.headers.authorization;
 

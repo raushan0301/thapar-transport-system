@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
 import { supabase } from '../services/supabase';
 import toast from 'react-hot-toast';
+import { getCachedProfile, setCachedProfile } from '../utils/profileCache';
 
 const AuthContext = createContext({});
 
@@ -16,11 +17,32 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
-  const loadingProfile = useRef(false);
+  const profileRequest = useRef(null);
 
   useEffect(() => {
     let mounted = true;
     let timeoutId;
+
+    // Keep the same object while it's the same person. Supabase re-sends SIGNED_IN every
+    // time the tab regains focus, and a new object would make every page reload its data.
+    const keepUser = (next) => setUser((prev) => (prev?.id === next.id ? prev : next));
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' && session?.user) {
+        keepUser(session.user);
+        // Deferred because Supabase holds its auth lock while this callback runs, so
+        // a query made directly in here would block every other request.
+        setTimeout(() => {
+          if (mounted) loadProfile(session.user.id);
+        }, 0);
+      }
+
+      if (event === 'SIGNED_OUT') {
+        setCachedProfile(null);
+        setUser(null);
+        setProfile(null);
+      }
+    });
 
     async function init() {
       try {
@@ -34,32 +56,20 @@ export const AuthProvider = ({ children }) => {
         clearTimeout(timeoutId);
 
         if (session?.user && mounted) {
-          setUser(session.user);
-          await Promise.race([
-            loadProfile(session.user.id, session.user.email),
-            new Promise(resolve => setTimeout(resolve, 2000))
-          ]);
-        }
+          keepUser(session.user);
+          const request = loadProfile(session.user.id);
 
-        // Attach listeners
-        const { data: listener } = supabase.auth.onAuthStateChange(
-          async (event, session) => {
-            if (event === 'SIGNED_IN' && session?.user) {
-              setUser(session.user);
-              await Promise.race([
-                loadProfile(session.user.id, session.user.email),
-                new Promise(resolve => setTimeout(resolve, 2000))
-              ]);
-            }
-
-            if (event === 'SIGNED_OUT') {
-              setUser(null);
-              setProfile(null);
-            }
+          const cached = getCachedProfile(session.user.id);
+          if (cached) {
+            // Show the app now; the fresh profile replaces this when it arrives.
+            setProfile((prev) => prev || cached);
+          } else {
+            await Promise.race([
+              request,
+              new Promise(resolve => setTimeout(resolve, 2000))
+            ]);
           }
-        );
-
-        return () => listener.subscription.unsubscribe();
+        }
       } catch (error) {
       } finally {
         if (mounted) {
@@ -73,16 +83,22 @@ export const AuthProvider = ({ children }) => {
     return () => {
       mounted = false;
       clearTimeout(timeoutId);
+      listener.subscription.unsubscribe();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const loadProfile = async (userId, userEmail) => {
-    if (loadingProfile.current) {
-      return;
+  const loadProfile = (userId) => {
+    // Share one request if several callers ask at once
+    if (!profileRequest.current) {
+      profileRequest.current = fetchProfile(userId).finally(() => {
+        profileRequest.current = null;
+      });
     }
+    return profileRequest.current;
+  };
 
-    loadingProfile.current = true;
-
+  const fetchProfile = async (userId) => {
     try {
       const { data, error } = await supabase
         .from('users')
@@ -91,26 +107,22 @@ export const AuthProvider = ({ children }) => {
         .single();
 
       if (error) {
-
         if (error.code === 'PGRST116') {
           // No profile found — this user was deleted by an admin.
           // Sign them out immediately to revoke access.
           toast.error('Your account has been deleted. Please contact an administrator.');
           await supabase.auth.signOut();
+          setCachedProfile(null);
           setUser(null);
           setProfile(null);
-          loadingProfile.current = false;
-          return;
         }
-
-        loadingProfile.current = false;
         return;
       }
 
-      setProfile(data);
+      setCachedProfile(data);
+      // Keep the same object when nothing changed, so pages don't reload their data
+      setProfile((prev) => (JSON.stringify(prev) === JSON.stringify(data) ? prev : data));
     } catch (error) {
-    } finally {
-      loadingProfile.current = false;
     }
   };
 
@@ -187,7 +199,7 @@ export const AuthProvider = ({ children }) => {
 
       setUser(null);
       setProfile(null);
-      loadingProfile.current = false;
+      setCachedProfile(null);
       toast.success('Logged out successfully!');
 
       window.location.href = '/login';
@@ -213,7 +225,7 @@ export const AuthProvider = ({ children }) => {
 
   const refreshProfile = async () => {
     if (!user?.id) return;
-    await loadProfile(user.id, user.email);
+    await loadProfile(user.id);
   };
 
   const value = {

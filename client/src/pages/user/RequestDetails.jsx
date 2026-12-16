@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Button from '../../components/common/Button';
@@ -18,6 +18,8 @@ const RequestDetails = () => {
   const { user } = useAuth();
   const [request, setRequest] = useState(null);
   const [approvals, setApprovals] = useState([]);
+  const [approvalsLoading, setApprovalsLoading] = useState(true);
+  const latestFetch = useRef(0);
   const [attachments, setAttachments] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -27,10 +29,33 @@ const RequestDetails = () => {
   }, [id, user]);
 
   const fetchRequestDetails = async () => {
-    try {
-      setLoading(true);
+    const fetchId = ++latestFetch.current;
+    const isCurrent = () => latestFetch.current === fetchId;
 
-      // Fetch request details
+    setLoading(true);
+    setApprovalsLoading(true);
+    setApprovals([]);
+    setAttachments([]);
+
+    // These two go through our API (to bypass Row Level Security for Registrars), which is
+    // slower than the database. Load them alongside the request and fill them in on arrival,
+    // so the request itself is on screen as soon as it's ready.
+    api.get(`/requests/${id}/approvals`)
+      .then((response) => {
+        if (isCurrent() && response.data?.success) setApprovals(response.data.data || []);
+      })
+      .catch((err) => console.error('Failed to fetch timeline via API', err))
+      .finally(() => {
+        if (isCurrent()) setApprovalsLoading(false);
+      });
+
+    api.get(`/upload/attachments/${id}`)
+      .then((response) => {
+        if (isCurrent() && response.data?.success) setAttachments(response.data.data || []);
+      })
+      .catch((err) => console.error('Failed to fetch attachments', err));
+
+    try {
       const { data: requestData, error: requestError } = await supabase
         .from('transport_requests')
         .select('*, user:users!transport_requests_user_id_fkey(full_name, email, department, phone)')
@@ -52,31 +77,11 @@ const RequestDetails = () => {
         }
       }
 
-      setRequest(requestData);
-
-      // Fetch approval history via backend API to bypass any Row Level Security (RLS) restricts for Registrars
-      try {
-        const response = await api.get(`/requests/${id}/approvals`);
-        if (response.data?.success) {
-            setApprovals(response.data.data || []);
-        }
-      } catch (timelineErr) {
-        console.error('Failed to fetch timeline via API', timelineErr);
-      }
-
-      // Fetch file attachments
-      try {
-        const attachmentResponse = await api.get(`/upload/attachments/${id}`);
-        if (attachmentResponse.data?.success) {
-            setAttachments(attachmentResponse.data.data || []);
-        }
-      } catch (attachmentErr) {
-        console.error('Failed to fetch attachments', attachmentErr);
-      }
+      if (isCurrent()) setRequest(requestData);
     } catch (err) {
-      toast.error('Failed to load request details');
+      if (isCurrent()) toast.error('Failed to load request details');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 
@@ -332,7 +337,9 @@ const RequestDetails = () => {
                 <CheckCircle2 className="w-6 h-6 text-blue-600" strokeWidth={1.5} />
                 <h3 className="font-bold text-gray-900">Approval Timeline</h3>
               </div>
-              {approvals.length === 0 ? (
+              {approvalsLoading ? (
+                <div className="skeleton-shimmer h-12 w-full rounded-md" />
+              ) : approvals.length === 0 ? (
                 <p className="text-sm text-gray-500">No approvals yet</p>
               ) : (
                 <div className="space-y-4">

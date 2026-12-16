@@ -4,50 +4,73 @@ import { useAuth } from '../context/AuthContext';
 import PrivateRoute from './PrivateRoute';
 import RoleRoute from './RoleRoute';
 import { ROLES } from '../utils/constants';
+import lazyPage from '../utils/lazyPage';
+import { getCachedRole } from '../utils/profileCache';
+import Loader from '../components/common/Loader';
 
-// Auth Pages
+// The two pages a signed-out visitor lands on ship with the app. Every other page is
+// downloaded when needed, so opening the site doesn't load all of them.
 import Login from '../pages/auth/Login';
-import Register from '../pages/auth/Register';
-import ForgotPassword from '../pages/auth/ForgotPassword';
 import LandingPage from '../pages/LandingPage';
 
+// Auth Pages
+const Register = lazyPage(() => import('../pages/auth/Register'));
+const ForgotPassword = lazyPage(() => import('../pages/auth/ForgotPassword'));
+
 // Shared Pages
-import NotFound from '../pages/shared/NotFound';
-import Unauthorized from '../pages/shared/Unauthorized';
-import Profile from '../pages/shared/Profile';
+const NotFound = lazyPage(() => import('../pages/shared/NotFound'));
+const Unauthorized = lazyPage(() => import('../pages/shared/Unauthorized'));
+const Profile = lazyPage(() => import('../pages/shared/Profile'));
 
 // User Pages
-import UserDashboard from '../pages/user/UserDashboard';
-import NewRequest from '../pages/user/NewRequest';
-import MyRequests from '../pages/user/MyRequests';
-import RequestDetails from '../pages/user/RequestDetails';
-import EditRequest from '../pages/user/EditRequest';
+const UserDashboard = lazyPage(() => import('../pages/user/UserDashboard'));
+const NewRequest = lazyPage(() => import('../pages/user/NewRequest'));
+const MyRequests = lazyPage(() => import('../pages/user/MyRequests'));
+const RequestDetails = lazyPage(() => import('../pages/user/RequestDetails'));
+const EditRequest = lazyPage(() => import('../pages/user/EditRequest'));
 
 // Head Pages
-import HeadDashboard from '../pages/head/HeadDashboard';
-import HeadPendingApprovals from '../pages/head/PendingApprovals';
-import HeadApprovalHistory from '../pages/head/ApprovalHistory';
+const HeadDashboard = lazyPage(() => import('../pages/head/HeadDashboard'));
+const HeadPendingApprovals = lazyPage(() => import('../pages/head/PendingApprovals'));
+const HeadApprovalHistory = lazyPage(() => import('../pages/head/ApprovalHistory'));
 // Admin Pages
-import AdminDashboard from '../pages/admin/AdminDashboard';
-import AdminPendingReview from '../pages/admin/PendingReview';
-import VehicleAssignment from '../pages/admin/VehicleAssignment';
-import TravelCompletion from '../pages/admin/TravelCompletion';
-import VehicleManagement from '../pages/admin/VehicleManagement';
-import UserManagement from '../pages/admin/UserManagement';
-import RateSettings from '../pages/admin/RateSettings';
-import ExportData from '../pages/admin/ExportData';
-import AuditLogs from '../pages/admin/AuditLogs';
+const AdminDashboard = lazyPage(() => import('../pages/admin/AdminDashboard'));
+const AdminPendingReview = lazyPage(() => import('../pages/admin/PendingReview'));
+const VehicleAssignment = lazyPage(() => import('../pages/admin/VehicleAssignment'));
+const TravelCompletion = lazyPage(() => import('../pages/admin/TravelCompletion'));
+const VehicleManagement = lazyPage(() => import('../pages/admin/VehicleManagement'));
+const UserManagement = lazyPage(() => import('../pages/admin/UserManagement'));
+const RateSettings = lazyPage(() => import('../pages/admin/RateSettings'));
+const ExportData = lazyPage(() => import('../pages/admin/ExportData'));
+const AuditLogs = lazyPage(() => import('../pages/admin/AuditLogs'));
 
 // Driver Pages
-import DriverDashboard from '../pages/driver/DriverDashboard';
-import DriverProfile from '../pages/driver/DriverProfile';
-import MyAssignments from '../pages/driver/MyAssignments';
+const DriverDashboard = lazyPage(() => import('../pages/driver/DriverDashboard'));
+const DriverProfile = lazyPage(() => import('../pages/driver/DriverProfile'));
+const MyAssignments = lazyPage(() => import('../pages/driver/MyAssignments'));
 
 // Registrar Pages
-import RegistrarDashboard from '../pages/registrar/RegistrarDashboard';
-import RegistrarPendingApprovals from '../pages/registrar/PendingApprovals';
-import RegistrarApprovalHistory from '../pages/registrar/ApprovalHistory';
-import Loader from '../components/common/Loader';
+const RegistrarDashboard = lazyPage(() => import('../pages/registrar/RegistrarDashboard'));
+const RegistrarPendingApprovals = lazyPage(() => import('../pages/registrar/PendingApprovals'));
+const RegistrarApprovalHistory = lazyPage(() => import('../pages/registrar/ApprovalHistory'));
+
+const requestPages = [NewRequest, MyRequests, RequestDetails];
+const PAGES_BY_ROLE = {
+  [ROLES.USER]: [UserDashboard, ...requestPages],
+  [ROLES.HEAD]: [HeadDashboard, HeadPendingApprovals, HeadApprovalHistory, ...requestPages],
+  [ROLES.ADMIN]: [AdminDashboard, AdminPendingReview, VehicleAssignment, TravelCompletion, UserManagement, ...requestPages],
+  [ROLES.REGISTRAR]: [RegistrarDashboard, RegistrarPendingApprovals, RegistrarApprovalHistory, ...requestPages],
+  [ROLES.DRIVER]: [DriverDashboard, MyAssignments, DriverProfile],
+};
+
+// For a returning user, start downloading the first screen right away instead of
+// waiting for the session check to finish.
+const startRole = getCachedRole();
+if (startRole) {
+  const path = window.location.pathname;
+  if (path === '/' || path === '/dashboard') PAGES_BY_ROLE[startRole]?.[0].preload();
+  else if (path.startsWith('/request/')) RequestDetails.preload();
+}
 
 // Dashboard Router - Shows correct dashboard based on user role
 const DashboardRouter = () => {
@@ -104,7 +127,28 @@ const DashboardRouter = () => {
 };
 
 const AppRoutes = () => {
-  const { user } = useAuth();
+  const { user, profile, loading } = useAuth();
+  const role = profile?.role;
+
+  // While someone is signing in, fetch the dashboards (about 30 KB) so theirs is ready
+  const signedOut = !loading && !user;
+  useEffect(() => {
+    if (!signedOut) return;
+    const timer = setTimeout(() => {
+      Object.values(PAGES_BY_ROLE).forEach(([dashboard]) => dashboard.preload());
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [signedOut]);
+
+  // Once the first screen is up, fetch the pages this role is likely to open next,
+  // so moving between them is instant.
+  useEffect(() => {
+    if (!role) return;
+    const timer = setTimeout(() => {
+      (PAGES_BY_ROLE[role] || []).forEach((page) => page.preload());
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [role]);
 
   return (
     <Routes>
