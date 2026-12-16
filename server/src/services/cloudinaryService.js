@@ -1,7 +1,8 @@
 const cloudinary = require('../config/cloudinary');
 const sharp = require('sharp');
 const { supabaseAdmin } = require('../config/database');
-const { ValidationError } = require('../utils/errorTypes');
+const { ApiError, ValidationError } = require('../utils/errorTypes');
+const logger = require('../utils/logger');
 const { MAX_FILE_SIZE, ALLOWED_FILE_TYPES } = require('../config/constants');
 
 /**
@@ -33,6 +34,9 @@ const uploadFile = async (file, folder = 'transport-attachments') => {
                 {
                     folder,
                     resource_type: resourceType,
+                    // We use the callback below. Without this, the SDK also rejects an internal
+                    // promise that nothing handles, which takes the whole server down.
+                    disable_promises: true,
                     // allowed_formats is less critical for raw but good for security
                     ...(isImage && { allowed_formats: ['jpg', 'jpeg', 'png', 'webp'] })
                 },
@@ -55,7 +59,14 @@ const uploadFile = async (file, folder = 'transport-attachments') => {
             resource_type: result.resource_type
         };
     } catch (error) {
-        throw new Error(`File upload failed: ${error.message}`);
+        logger.error(`Cloudinary upload failed (${error.http_code || 'no status'}): ${error.message}`);
+
+        // 400 means the file itself was rejected, so the reason is useful to the user.
+        // Anything else is a server-side problem whose details should stay in the logs.
+        if (error.http_code === 400) {
+            throw new ValidationError(`File upload failed: ${error.message}`);
+        }
+        throw new ApiError(502, 'File storage is unavailable right now. Please try again later.');
     }
 };
 
@@ -95,6 +106,7 @@ const uploadImage = async (file, folder = 'transport-attachments') => {
             thumbnail
         };
     } catch (error) {
+        if (error instanceof ApiError) throw error;
         throw new Error(`Image upload failed: ${error.message}`);
     }
 };

@@ -25,6 +25,8 @@ const FileUpload = ({ onUploadStart, onUploadComplete, onRemove, uploadedFiles =
 
   const handleFileSelect = async (e) => {
     const selectedFile = e.target.files[0];
+    // Clear the input so picking the same file again (e.g. to retry) fires onChange
+    e.target.value = '';
     if (!selectedFile) return;
 
     if (!isValidFileType(selectedFile.type, ALLOWED_FILE_TYPES)) {

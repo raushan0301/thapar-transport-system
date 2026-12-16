@@ -115,12 +115,10 @@ process.on('SIGINT', () => {
     });
 });
 
-// Handle unhandled promise rejections
+// Log unhandled promise rejections, but keep serving: one failed background
+// promise should not take the API down for everyone.
 process.on('unhandledRejection', (err) => {
     logger.error('Unhandled Promise Rejection:', err);
-    server.close(() => {
-        process.exit(1);
-    });
 });
 
 module.exports = app;
