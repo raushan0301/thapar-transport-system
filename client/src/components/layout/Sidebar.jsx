@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   Home,
@@ -17,6 +17,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { ROLES } from '../../utils/constants';
 import { supabase } from '../../services/supabase';
+import useAutoRefresh from '../../utils/useAutoRefresh';
 
 const Sidebar = ({ isOpen, onClose }) => {
   const { user, profile, loading } = useAuth();
@@ -27,6 +28,10 @@ const Sidebar = ({ isOpen, onClose }) => {
     travelCompletion: 0,
     registrarPending: 0
   });
+
+  // Badge numbers for the current role. Kept in a ref so the auto refresh below
+  // always calls the latest version.
+  const fetchCountsRef = useRef(() => {});
 
   useEffect(() => {
     if (!profile || !user) return;
@@ -65,6 +70,7 @@ const Sidebar = ({ isOpen, onClose }) => {
       }
     };
 
+    fetchCountsRef.current = fetchCounts;
     fetchCounts();
 
     const channel = supabase.channel('sidebar_counts')
@@ -77,6 +83,9 @@ const Sidebar = ({ isOpen, onClose }) => {
       supabase.removeChannel(channel);
     };
   }, [profile, user]);
+
+  // Where the database doesn't send live changes, check every 30 seconds
+  useAutoRefresh(() => fetchCountsRef.current(), Boolean(profile && user));
 
   // Wait for profile to load
   if (loading || !profile) {

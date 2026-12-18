@@ -6,6 +6,7 @@ import { StatusBadge } from '../../components/common/Badge';
 import { SkeletonStatCards, SkeletonList } from '../../components/common/Skeleton';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
+import { countOf, runCount } from '../../utils/queries';
 import { formatDate } from '../../utils/helpers';
 import { FileText, Clock, CheckCircle2, XCircle, ArrowRight, Activity } from 'lucide-react';
 import { stripDriverLog } from '../../utils/driverLog';
@@ -23,24 +24,25 @@ const RegistrarDashboard = () => {
     const fetchDashboardData = async () => {
       try {
         setLoading(true);
-        const { data: requests, error } = await supabase.from('transport_requests').select('*').order('submitted_at', { ascending: false });
-        if (error) throw error;
+        const myDecisions = (action) =>
+          countOf('approvals').eq('approver_id', user.id).eq('approver_role', 'registrar').eq('action', action);
 
-        const { data: myApprovals } = await supabase.from('approvals').select('request_id, action').eq('approver_id', user.id).eq('approver_role', 'registrar');
+        const [total, pending, approved, rejected, waiting] = await Promise.all([
+          runCount(countOf('transport_requests')),
+          runCount(countOf('transport_requests').eq('current_status', 'pending_registrar')),
+          runCount(myDecisions('approved')),
+          runCount(myDecisions('rejected')),
+          supabase
+            .from('transport_requests')
+            .select('*')
+            .eq('current_status', 'pending_registrar')
+            .order('submitted_at', { ascending: false })
+            .limit(5),
+        ]);
+        if (waiting.error) throw waiting.error;
 
-        const approvalMap = {};
-        if (myApprovals) myApprovals.forEach(a => approvalMap[a.request_id] = a.action);
-
-        let approved = 0, rejected = 0, pending = 0;
-        requests.forEach(r => {
-          const myAction = approvalMap[r.id];
-          if (r.current_status === 'pending_registrar') pending++;
-          else if (myAction === 'approved') approved++;
-          else if (myAction === 'rejected' || r.current_status === 'rejected') rejected++;
-        });
-
-        setStats({ total: requests.length, pending, approved, rejected });
-        setRecentRequests(requests.filter(r => r.current_status === 'pending_registrar').slice(0, 5));
+        setStats({ total, pending, approved, rejected });
+        setRecentRequests(waiting.data || []);
       } catch (err) {
       } finally {
         setLoading(false);

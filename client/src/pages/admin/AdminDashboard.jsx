@@ -8,6 +8,7 @@ import Loader from '../../components/common/Loader';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
+import { countOf, runCount, filterValue, utcDay } from '../../utils/queries';
 import {
   FileText,
   Clock,
@@ -36,10 +37,37 @@ const AdminDashboard = () => {
     fleetStandby: 0,
     todaysSchedule: 0
   });
-  const [allRequests, setAllRequests] = useState([]);
-  const [availableVehicles, setAvailableVehicles] = useState([]);
+  const [currentList, setCurrentList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState(null);
+
+  // Each card's rule, applied to a query on transport_requests. Used both to count
+  // the matching requests and to load the five shown in the list.
+  const applyFilter = (query, filter) => {
+    const { today, start, end } = utcDay();
+    switch (filter) {
+      case 'needs_approval':
+        return query.or(
+          `current_status.eq.pending_admin,and(current_status.eq.pending_head,custom_head_email.eq.${filterValue(user.email)})`
+        );
+      case 'assign_vehicle':
+        return query.eq('current_status', 'approved_awaiting_vehicle');
+      case 'on_duty':
+        return query.eq('current_status', 'vehicle_assigned');
+      case 'completed_today':
+        return query.eq('current_status', 'completed').or(
+          `and(updated_at.gte.${filterValue(start)},updated_at.lt.${filterValue(end)}),` +
+          `and(submitted_at.gte.${filterValue(start)},submitted_at.lt.${filterValue(end)})`
+        );
+      case 'today_schedule':
+        return query.eq('date_of_visit', today).not('current_status', 'in', '(rejected,cancelled)');
+      default:
+        return query.in('current_status', ['pending_admin', 'approved_awaiting_vehicle']);
+    }
+  };
+
+  const availableVehicles = () =>
+    supabase.from('vehicles').select('*, driver:drivers(id, full_name)').eq('is_available', true);
 
   useEffect(() => {
     if (user?.id) {
@@ -47,40 +75,45 @@ const AdminDashboard = () => {
     }
   }, [user]);
 
+  useEffect(() => {
+    if (user?.id && !loading) fetchList(activeFilter);
+  }, [activeFilter]);
+
+  const fetchList = async (filter) => {
+    try {
+      if (filter === 'fleet') {
+        const { data } = await availableVehicles().limit(6);
+        setCurrentList(data || []);
+        return;
+      }
+      const { data, error } = await applyFilter(
+        supabase.from('transport_requests').select('*'),
+        filter
+      )
+        .order('submitted_at', { ascending: false })
+        .limit(6); // one extra, to know whether there are more than five
+      if (error) throw error;
+      setCurrentList(data || []);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
-      const { data: requests, error: requestsError } = await supabase
-        .from('transport_requests')
-        .select('*')
-        .order('submitted_at', { ascending: false });
+      const count = (filter) => runCount(applyFilter(countOf('transport_requests'), filter));
 
-      if (requestsError) throw requestsError;
-
-      const { data: vehicles } = await supabase
-        .from('vehicles')
-        .select('*, driver:drivers(id, full_name)')
-        .eq('is_available', true);
-
-      const now = new Date();
-      const todayStr = now.toISOString().split('T')[0];
-
-      // Stats Calculation
-      const needsApproval = requests?.filter(r =>
-        r.current_status === 'pending_admin' ||
-        (r.current_status === 'pending_head' && r.custom_head_email === user.email)
-      ).length || 0;
-
-      const awaitingVehicle = requests?.filter(r => r.current_status === 'approved_awaiting_vehicle').length || 0;
-      const onDutyNow = requests?.filter(r => r.current_status === 'vehicle_assigned').length || 0;
-      const completedToday = requests?.filter(r => 
-        r.current_status === 'completed' && 
-        (r.updated_at?.split('T')[0] === todayStr || r.submitted_at?.split('T')[0] === todayStr)
-      ).length || 0;
-      const fleetStandby = vehicles?.length || 0;
-      const todaysSchedule = requests?.filter(r =>
-        r.date_of_visit === todayStr && r.current_status !== 'rejected' && r.current_status !== 'cancelled'
-      ).length || 0;
+      const [needsApproval, awaitingVehicle, onDutyNow, completedToday, todaysSchedule, fleetStandby] =
+        await Promise.all([
+          count('needs_approval'),
+          count('assign_vehicle'),
+          count('on_duty'),
+          count('completed_today'),
+          count('today_schedule'),
+          runCount(countOf('vehicles').eq('is_available', true)),
+          fetchList(activeFilter),
+        ]);
 
       setStats({
         needsApproval,
@@ -90,41 +123,10 @@ const AdminDashboard = () => {
         fleetStandby,
         todaysSchedule
       });
-
-      setAllRequests(requests || []);
-      setAvailableVehicles(vehicles || []);
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const getFilteredList = () => {
-    const now = new Date();
-    const todayStr = now.toISOString().split('T')[0];
-
-    switch (activeFilter) {
-      case 'fleet':
-        return availableVehicles;
-      case 'needs_approval':
-        return allRequests.filter(r => 
-          r.current_status === 'pending_admin' || 
-          (r.current_status === 'pending_head' && r.custom_head_email === user.email)
-        );
-      case 'assign_vehicle':
-        return allRequests.filter(r => r.current_status === 'approved_awaiting_vehicle');
-      case 'on_duty':
-        return allRequests.filter(r => r.current_status === 'vehicle_assigned');
-      case 'completed_today':
-        return allRequests.filter(r => 
-          r.current_status === 'completed' && 
-          (r.updated_at?.split('T')[0] === todayStr || r.submitted_at?.split('T')[0] === todayStr)
-        );
-      case 'today_schedule':
-        return allRequests.filter(r => r.date_of_visit === todayStr && r.current_status !== 'rejected' && r.current_status !== 'cancelled');
-      default:
-        return allRequests.filter(r => ['pending_admin', 'approved_awaiting_vehicle'].includes(r.current_status));
     }
   };
 
@@ -150,7 +152,6 @@ const AdminDashboard = () => {
     }
   };
 
-  const currentList = getFilteredList().slice(0, 5);
 
   const statsData = [
     {
@@ -307,7 +308,7 @@ const AdminDashboard = () => {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {currentList.map((item, index) => {
+                  {currentList.slice(0, 5).map((item, index) => {
                      if (activeFilter === 'fleet') {
                         return (
                            <div
@@ -358,7 +359,7 @@ const AdminDashboard = () => {
                         </div>
                      );
                   })}
-                  {getFilteredList().length > 5 && (
+                  {currentList.length > 5 && (
                      <p className="text-center text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-4">
                         Showing top 5 results. View full records for more.
                      </p>

@@ -6,6 +6,7 @@ import { StatusBadge } from '../../components/common/Badge';
 import Loader from '../../components/common/Loader';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
+import { countOf, runCount } from '../../utils/queries';
 import { formatDate } from '../../utils/helpers';
 import { FileText, Clock, CheckCircle2, XCircle, ArrowRight, Activity } from 'lucide-react';
 import { stripDriverLog } from '../../utils/driverLog';
@@ -24,51 +25,27 @@ const HeadDashboard = () => {
       try {
         setLoading(true);
 
-        const { data: allRequests, error: fetchError } = await supabase
-          .from('transport_requests')
-          .select('*')
-          .eq('custom_head_email', user.email)
-          .order('submitted_at', { ascending: false });
+        const assigned = () => countOf('transport_requests').eq('custom_head_email', user.email);
+        const myDecisions = (action) =>
+          countOf('approvals').eq('approver_id', user.id).eq('approver_role', 'head').eq('action', action);
 
-        if (fetchError) throw fetchError;
+        const [total, pending, approved, rejected, waiting] = await Promise.all([
+          runCount(assigned()),
+          runCount(assigned().eq('current_status', 'pending_head')),
+          runCount(myDecisions('approved')),
+          runCount(myDecisions('rejected')),
+          supabase
+            .from('transport_requests')
+            .select('*')
+            .eq('custom_head_email', user.email)
+            .eq('current_status', 'pending_head')
+            .order('submitted_at', { ascending: false })
+            .limit(5),
+        ]);
+        if (waiting.error) throw waiting.error;
 
-        const { data: myApprovals, error: approvalsError } = await supabase
-          .from('approvals')
-          .select('request_id, action')
-          .eq('approver_id', user.id)
-          .eq('approver_role', 'head');
-
-        if (approvalsError) console.error('Error fetching approvals:', approvalsError);
-
-        const approvalMap = {};
-        if (myApprovals) {
-          myApprovals.forEach(approval => {
-            approvalMap[approval.request_id] = approval.action;
-          });
-        }
-
-        let approved = 0, rejected = 0, pending = 0;
-
-        allRequests.forEach(request => {
-          const myAction = approvalMap[request.id];
-
-          if (request.current_status === 'pending_head') {
-            // Waiting for head's approval
-            pending++;
-          } else if (request.current_status === 'rejected' || myAction === 'rejected') {
-            // Rejected by head or later
-            rejected++;
-          } else if (myAction === 'approved') {
-            // Head approved
-            approved++;
-          }
-        });
-
-        const total = allRequests.length;
         setStats({ total, pending, approved, rejected });
-
-        const pendingRequests = allRequests.filter(r => r.current_status === 'pending_head');
-        setRecentRequests(pendingRequests.slice(0, 5));
+        setRecentRequests(waiting.data || []);
 
       } catch (err) {
       } finally {

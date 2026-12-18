@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Card from '../../components/common/Card';
 import Badge from '../../components/common/Badge';
@@ -8,32 +8,22 @@ import { supabase } from '../../services/supabase';
 import { formatDate, formatTime } from '../../utils/helpers';
 import { History } from 'lucide-react';
 import { stripDriverLog } from '../../utils/driverLog';
+import Pagination from '../../components/common/Pagination';
+import usePagedQuery from '../../utils/usePagedQuery';
 
 const ApprovalHistory = () => {
   const { user } = useAuth();
-  const [requests, setRequests] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all'); // all, approved, rejected
 
-  useEffect(() => {
-    if (user?.email) {
-      fetchApprovalHistory();
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, filter]);
-
-  const fetchApprovalHistory = async () => {
-    try {
-      setLoading(true);
-
+  const { rows: requests, total, page, setPage, pageSize, loading } = usePagedQuery(
+    (options) => {
       let query = supabase
         .from('transport_requests')
-        .select('*')
+        .select('*', options)
         .eq('custom_head_email', user.email)
         .neq('current_status', 'pending_head')
         .order('updated_at', { ascending: false });
 
-      // Apply filter
       if (filter === 'approved') {
         query = query.in('current_status', [
           'pending_admin',
@@ -46,17 +36,11 @@ const ApprovalHistory = () => {
       } else if (filter === 'rejected') {
         query = query.eq('current_status', 'rejected');
       }
-
-      const { data, error } = await query;
-
-      if (error) throw error;
-
-      setRequests(data || []);
-    } catch (err) {
-    } finally {
-      setLoading(false);
-    }
-  };
+      return query;
+    },
+    [user?.email, filter],
+    { enabled: Boolean(user?.email) }
+  );
 
   const getStatusBadge = (status) => {
     const statusConfig = {
@@ -200,11 +184,9 @@ const ApprovalHistory = () => {
           </div>
         )}
 
-        {requests.length > 0 && (
-          <div className="mt-4 text-sm text-gray-500">
-            Showing {requests.length} request{requests.length !== 1 ? 's' : ''}
-          </div>
-        )}
+        <div className="mt-2">
+          <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} label="requests" />
+        </div>
       </Card>
     </DashboardLayout>
   );

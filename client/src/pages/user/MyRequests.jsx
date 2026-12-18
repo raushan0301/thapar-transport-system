@@ -9,41 +9,40 @@ import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
 import { FileText, Plus, Search, Filter } from 'lucide-react';
 import { stripDriverLog } from '../../utils/driverLog';
+import Pagination from '../../components/common/Pagination';
+import usePagedQuery, { useDebounced } from '../../utils/usePagedQuery';
+import { filterValue, likePattern } from '../../utils/queries';
 
 const MyRequests = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [requests, setRequests] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
+  const search = useDebounced(searchTerm.trim());
 
-  useEffect(() => {
-    if (user?.id) fetchRequests();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
-
-  const fetchRequests = async () => {
-    try {
-      setLoading(true);
-      const { data, error } = await supabase
+  const { rows: filteredRequests, total, page, setPage, pageSize, loading: pageLoading } = usePagedQuery(
+    (options) => {
+      let query = supabase
         .from('transport_requests')
-        .select('*')
+        .select('*', options)
         .eq('user_id', user.id)
         .order('submitted_at', { ascending: false });
-      if (error) throw error;
-      setRequests(data || []);
-    } catch (err) {
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const filteredRequests = requests.filter(req => {
-    const matchesSearch = req.request_number?.toLowerCase().includes(searchTerm.toLowerCase()) || req.purpose?.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesFilter = filterStatus === 'all' || req.current_status === filterStatus;
-    return matchesSearch && matchesFilter;
-  });
+      if (filterStatus !== 'all') query = query.eq('current_status', filterStatus);
+      if (search) {
+        const pattern = filterValue(likePattern(search));
+        query = query.or(`request_number.ilike.${pattern},purpose.ilike.${pattern}`);
+      }
+      return query;
+    },
+    [user?.id, filterStatus, search],
+    { enabled: Boolean(user?.id) }
+  );
+  // Show the skeleton only for the first load, not while typing in the search box
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (!pageLoading) setLoaded(true);
+  }, [pageLoading]);
+  const loading = !loaded;
 
   if (loading) {
     return (
@@ -122,6 +121,9 @@ const MyRequests = () => {
                 ))}
               </tbody>
             </table>
+            <div className="border-t border-gray-100">
+              <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} label="requests" />
+            </div>
           </div>
         )}
       </DashboardLayout>

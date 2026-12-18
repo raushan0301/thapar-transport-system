@@ -6,6 +6,7 @@ import { StatusBadge } from '../../components/common/Badge';
 import { SkeletonStatCards, SkeletonList } from '../../components/common/Skeleton';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
+import { countOf, runCount } from '../../utils/queries';
 import { formatDate } from '../../utils/helpers';
 import { FileText, Clock, CheckCircle2, XCircle, Plus, ArrowRight, Activity } from 'lucide-react';
 import { stripDriverLog } from '../../utils/driverLog';
@@ -29,35 +30,28 @@ const UserDashboard = () => {
       try {
         setLoading(true);
 
-        const { data: requests, error } = await supabase
-          .from('transport_requests')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('submitted_at', { ascending: false });
-
-        if (error) throw error;
-
-        const total = requests?.length || 0;
-        
-        // Pending: Only requests that are actually waiting for approval
-        const pending = requests?.filter(r =>
-          r.current_status.includes('pending')
-        ).length || 0;
-        
-        // Approved: All requests that have been approved (including those with vehicles, in progress, or completed)
-        const approved = requests?.filter(r =>
-          r.current_status === 'approved_awaiting_vehicle' ||
-          r.current_status === 'vehicle_assigned' ||
-          r.current_status === 'in_progress' ||
-          r.current_status === 'completed' ||
-          r.current_status === 'travel_completed' ||
-          r.current_status === 'closed'
-        ).length || 0;
-        
-        const rejected = requests?.filter(r => r.current_status === 'rejected').length || 0;
+        const mine = () => countOf('transport_requests').eq('user_id', user.id);
+        const [total, pending, approved, rejected, recent] = await Promise.all([
+          runCount(mine()),
+          // Pending: only requests that are actually waiting for approval
+          runCount(mine().like('current_status', '%pending%')),
+          // Approved: including those with vehicles, in progress, or completed
+          runCount(mine().in('current_status', [
+            'approved_awaiting_vehicle', 'vehicle_assigned', 'in_progress',
+            'completed', 'travel_completed', 'closed',
+          ])),
+          runCount(mine().eq('current_status', 'rejected')),
+          supabase
+            .from('transport_requests')
+            .select('*')
+            .eq('user_id', user.id)
+            .order('submitted_at', { ascending: false })
+            .limit(5),
+        ]);
+        if (recent.error) throw recent.error;
 
         setStats({ total, pending, approved, rejected });
-        setRecentRequests(requests?.slice(0, 5) || []);
+        setRecentRequests(recent.data || []);
 
       } catch (err) {
       } finally {

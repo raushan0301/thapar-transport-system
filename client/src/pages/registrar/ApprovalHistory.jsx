@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Card from '../../components/common/Card';
@@ -10,26 +10,16 @@ import { supabase } from '../../services/supabase';
 import { formatDate, formatTime } from '../../utils/helpers';
 import { History, Eye } from 'lucide-react';
 import { stripDriverLog } from '../../utils/driverLog';
+import Pagination from '../../components/common/Pagination';
+import usePagedQuery from '../../utils/usePagedQuery';
 
 const ApprovalHistory = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [approvals, setApprovals] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
 
-  useEffect(() => {
-    if (user?.id) {
-      fetchApprovalHistory();
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, filter]);
-
-  const fetchApprovalHistory = async () => {
-    try {
-      setLoading(true);
-
-      // Fetch all approvals by registrar
+  const { rows: approvals, total, page, setPage, pageSize, loading } = usePagedQuery(
+    (options) => {
       let query = supabase
         .from('approvals')
         .select(`
@@ -45,27 +35,20 @@ const ApprovalHistory = () => {
             current_status,
             user:users!transport_requests_user_id_fkey(full_name, email)
           )
-        `)
+        `, options)
         .eq('approver_role', 'registrar')
         .order('approved_at', { ascending: false });
 
-      // Apply filter
       if (filter === 'approved') {
         query = query.eq('action', 'approved');
       } else if (filter === 'rejected') {
         query = query.eq('action', 'rejected');
       }
-
-      const { data, error } = await query;
-
-      if (error) throw error;
-
-      setApprovals(data || []);
-    } catch (err) {
-    } finally {
-      setLoading(false);
-    }
-  };
+      return query;
+    },
+    [user?.id, filter],
+    { enabled: Boolean(user?.id) }
+  );
 
   const getActionBadge = (action) => {
     const actionConfig = {
@@ -228,11 +211,9 @@ const ApprovalHistory = () => {
           </div>
         )}
 
-        {approvals.length > 0 && (
-          <div className="mt-4 text-sm text-gray-500">
-            Showing {approvals.length} approval{approvals.length !== 1 ? 's' : ''}
-          </div>
-        )}
+        <div className="mt-2">
+          <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} label="decisions" />
+        </div>
       </Card>
     </DashboardLayout>
   );

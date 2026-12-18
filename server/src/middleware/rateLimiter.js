@@ -1,51 +1,69 @@
+const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 const { RATE_LIMIT_WINDOW_MS, RATE_LIMIT_MAX_REQUESTS } = require('../config/constants');
 
+// Everyone on the campus network can share one public IP address, so limits are
+// counted per signed-in session rather than per IP. The key is a hash of the
+// session's token: it can't be guessed, so nobody can use up someone else's limit.
+const sessionKey = (req) => {
+    const header = req.headers.authorization;
+    if (header && header.startsWith('Bearer ') && header.length > 20) {
+        return 'session:' + crypto.createHash('sha256').update(header.slice(7)).digest('base64url');
+    }
+    return 'ip:' + req.ip;
+};
+
+const tooMany = (message) => ({
+    success: false,
+    error: { message, statusCode: 429 }
+});
+
 /**
- * General API rate limiter
+ * Per person: each signed-in session gets its own allowance.
+ * Requests without a sign-in share one allowance per IP address.
  */
-const apiLimiter = rateLimit({
+const perUserLimiter = rateLimit({
     windowMs: RATE_LIMIT_WINDOW_MS,
     max: RATE_LIMIT_MAX_REQUESTS,
-    message: {
-        success: false,
-        error: {
-            message: 'Too many requests from this IP, please try again later',
-            statusCode: 429
-        }
-    },
+    keyGenerator: sessionKey,
+    message: tooMany('Too many requests, please wait a few minutes and try again'),
     standardHeaders: true,
     legacyHeaders: false
 });
 
 /**
- * Strict rate limiter for file uploads
+ * Per network: a high ceiling so one address can't flood the server, for example
+ * by sending made-up tokens. Set well above what a whole campus normally sends.
+ */
+const perNetworkLimiter = rateLimit({
+    windowMs: RATE_LIMIT_WINDOW_MS,
+    max: parseInt(process.env.RATE_LIMIT_NETWORK_MAX, 10) || 5000,
+    message: tooMany('Too many requests from this network, please try again later'),
+    standardHeaders: false,
+    legacyHeaders: false
+});
+
+const apiLimiter = (req, res, next) =>
+    perNetworkLimiter(req, res, (err) => (err ? next(err) : perUserLimiter(req, res, next)));
+
+/**
+ * File uploads, per person
  */
 const uploadLimiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
     max: 100, // 100 uploads per 15 minutes
-    message: {
-        success: false,
-        error: {
-            message: 'Too many upload requests, please try again later',
-            statusCode: 429
-        }
-    }
+    keyGenerator: sessionKey,
+    message: tooMany('Too many upload requests, please try again later')
 });
 
 /**
- * Rate limiter for PDF/Excel generation
+ * PDF/Excel generation, per person
  */
 const exportLimiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
     max: 20, // 20 exports per 15 minutes
-    message: {
-        success: false,
-        error: {
-            message: 'Too many export requests, please try again later',
-            statusCode: 429
-        }
-    }
+    keyGenerator: sessionKey,
+    message: tooMany('Too many export requests, please try again later')
 });
 
 module.exports = {

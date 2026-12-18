@@ -6,6 +6,9 @@ import Modal from '../../components/common/Modal';
 import Loader from '../../components/common/Loader';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
+import Pagination from '../../components/common/Pagination';
+import usePagedQuery, { useDebounced } from '../../utils/usePagedQuery';
+import { countOf, runCount, filterValue, likePattern } from '../../utils/queries';
 import {
   Users,
   Search,
@@ -37,10 +40,9 @@ const getRoleLabel = (role) => ROLES.find(r => r.value === role)?.label || role;
 
 const UserManagement = () => {
   const { user: currentUser } = useAuth();
-  const [users, setUsers] = useState([]);
   const [drivers, setDrivers] = useState([]);
   const [vehicles, setVehicles] = useState([]);
-  const [filteredUsers, setFilteredUsers] = useState([]);
+  const [roleCounts, setRoleCounts] = useState({});
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterRole, setFilterRole] = useState('all');
@@ -72,50 +74,80 @@ const UserManagement = () => {
   const [showDemoteModal, setShowDemoteModal] = useState(false);
   const [userToDemote, setUserToDemote] = useState(null);
 
-  useEffect(() => { 
-    fetchAllData(); 
-  }, []);
+  const search = useDebounced(searchTerm.trim());
+  const promoteSearch = useDebounced(userSearch.trim());
+  const [promotableUsers, setPromotableUsers] = useState([]);
+
+  // Drivers whose licence number matches the search (the drivers list is small)
+  const licenceMatches = search
+    ? drivers
+        .filter((d) => d.user_id && d.license_number?.toLowerCase().includes(search.toLowerCase()))
+        .map((d) => d.user_id)
+        .join(',')
+    : '';
+
+  // One page of users, filtered and searched in the database
+  const {
+    rows: filteredUsers, total, page, setPage, pageSize, reload: reloadUsers,
+  } = usePagedQuery(
+    (options) => {
+      let query = supabase.from('users').select('*', options).order('created_at', { ascending: false });
+      if (filterRole !== 'all') query = query.eq('role', filterRole);
+      if (search) {
+        const pattern = filterValue(likePattern(search));
+        const conditions = [`full_name.ilike.${pattern}`, `email.ilike.${pattern}`, `department.ilike.${pattern}`];
+        if (licenceMatches) conditions.push(`id.in.(${licenceMatches})`);
+        query = query.or(conditions.join(','));
+      }
+      return query;
+    },
+    [filterRole, search, licenceMatches]
+  );
 
   useEffect(() => {
-    let filtered = users;
-    if (searchTerm) {
-      filtered = filtered.filter(u =>
-        u.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        u.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        u.department?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        drivers.find(d => d.user_id === u.id)?.license_number?.toLowerCase().includes(searchTerm.toLowerCase())
-      );
+    fetchAllData();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // People to choose from in the Promote dialog
+  useEffect(() => {
+    if (!showPromoteModal) return;
+    let cancelled = false;
+    let query = supabase
+      .from('users')
+      .select('id, full_name, email, phone')
+      .neq('id', currentUser?.id)
+      .order('full_name', { ascending: true })
+      .limit(20);
+    if (promoteSearch) {
+      const pattern = filterValue(likePattern(promoteSearch));
+      query = query.or(`full_name.ilike.${pattern},email.ilike.${pattern}`);
     }
-    if (filterRole !== 'all') {
-      filtered = filtered.filter(u => u.role === filterRole);
-    }
-    setFilteredUsers(filtered);
-  }, [users, drivers, searchTerm, filterRole]);
+    query.then(({ data }) => {
+      if (!cancelled) setPromotableUsers(data || []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showPromoteModal, promoteSearch, currentUser?.id]);
+
+  const fetchRoleCounts = async () => {
+    const counts = await Promise.all(
+      ROLES.map((r) => runCount(countOf('users').eq('role', r.value)))
+    );
+    setRoleCounts(Object.fromEntries(ROLES.map((r, i) => [r.value, counts[i]])));
+  };
 
   const fetchAllData = async () => {
     try {
       setLoading(true);
-      // 1. Fetch Users
-      const { data: userData, error: userError } = await supabase
-        .from('users')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (userError) throw userError;
-
-      // 2. Fetch Drivers
-      const { data: driverData } = await supabase
-        .from('drivers')
-        .select(`*, vehicle:vehicles(id, vehicle_number, vehicle_type)`);
+      const [{ data: driverData }, { data: vehicleData }] = await Promise.all([
+        supabase.from('drivers').select(`*, vehicle:vehicles(id, vehicle_number, vehicle_type)`),
+        supabase.from('vehicles').select('id, vehicle_number, vehicle_type').order('vehicle_number', { ascending: true }),
+        fetchRoleCounts(),
+      ]);
       setDrivers(driverData || []);
-
-      // 3. Fetch Vehicles
-      const { data: vehicleData } = await supabase
-        .from('vehicles')
-        .select('id, vehicle_number, vehicle_type')
-        .order('vehicle_number', { ascending: true });
       setVehicles(vehicleData || []);
-
-      setUsers(userData || []);
     } catch (err) {
       toast.error('Failed to load data');
     } finally {
@@ -123,11 +155,11 @@ const UserManagement = () => {
     }
   };
 
-  const promotableUsers = users.filter(u =>
-    u.id !== currentUser?.id &&
-    (u.full_name?.toLowerCase().includes(userSearch.toLowerCase()) ||
-     u.email?.toLowerCase().includes(userSearch.toLowerCase()))
-  );
+  // After a change: refresh the counts, the drivers and the current page
+  const refreshAfterChange = () => {
+    fetchAllData();
+    reloadUsers();
+  };
 
   const handlePromote = async () => {
     if (!userToPromote || !targetRole) return;
@@ -157,7 +189,7 @@ const UserManagement = () => {
       setShowPromoteModal(false);
       setUserToPromote(null);
       setUserSearch('');
-      fetchAllData();
+      refreshAfterChange();
     } catch (err) {
       toast.error(err.message || 'Failed to promote user');
     } finally {
@@ -176,7 +208,7 @@ const UserManagement = () => {
       toast.success(`${userToDemote.full_name} demoted to regular user.`);
       setShowDemoteModal(false);
       setUserToDemote(null);
-      fetchAllData();
+      refreshAfterChange();
     } catch (err) {
       toast.error(err.message || 'Failed to demote');
     }
@@ -230,7 +262,7 @@ const UserManagement = () => {
 
       toast.success('User updated successfully!');
       setShowEditModal(false);
-      fetchAllData();
+      refreshAfterChange();
     } catch (err) {
       toast.error(err.message || 'Failed to update user');
     } finally {
@@ -269,7 +301,7 @@ const UserManagement = () => {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs text-gray-500 mb-1 uppercase tracking-wide">{r.label}s</p>
-                  <p className={`text-2xl font-bold text-${r.color}-600`}>{users.filter(u => u.role === r.value).length}</p>
+                  <p className={`text-2xl font-bold text-${r.color}-600`}>{roleCounts[r.value] ?? 0}</p>
                 </div>
                 <r.icon className={`w-8 h-8 text-${r.color}-400 group-hover:scale-110 transition-transform`} strokeWidth={1.5} />
               </div>
@@ -381,6 +413,9 @@ const UserManagement = () => {
                 )}
               </tbody>
             </table>
+          </div>
+          <div className="border-t border-gray-100">
+            <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} label="users" />
           </div>
         </div>
 
