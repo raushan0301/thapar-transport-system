@@ -21,6 +21,7 @@ const ForgotPassword = lazyPage(() => import('../pages/auth/ForgotPassword'));
 const NotFound = lazyPage(() => import('../pages/shared/NotFound'));
 const Unauthorized = lazyPage(() => import('../pages/shared/Unauthorized'));
 const Profile = lazyPage(() => import('../pages/shared/Profile'));
+const About = lazyPage(() => import('../pages/shared/About'));
 
 // User Pages
 const UserDashboard = lazyPage(() => import('../pages/user/UserDashboard'));
@@ -168,6 +169,7 @@ const AppRoutes = () => {
         element={user ? <Navigate to="/dashboard" replace /> : <Register />}
       />
       <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/about" element={<About />} />
 
       {/* Protected Profile */}
       <Route

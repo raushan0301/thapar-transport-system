@@ -53,6 +53,9 @@ const LandingPage = () => {
               <a href="#contact" className="text-gray-700 hover:text-blue-600 font-medium transition-colors">
                 Contact
               </a>
+              <Link to="/about" className="text-gray-700 hover:text-blue-600 font-medium transition-colors">
+                About
+              </Link>
               <Link to="/login" className="text-gray-700 hover:text-blue-600 font-medium transition-colors">
                 Login
               </Link>
@@ -87,6 +90,9 @@ const LandingPage = () => {
               <a href="#contact" className="block text-gray-700 hover:text-blue-600 font-medium py-2">
                 Contact
               </a>
+              <Link to="/about" className="block text-gray-700 hover:text-blue-600 font-medium py-2">
+                About
+              </Link>
               <Link to="/login" className="block text-gray-700 hover:text-blue-600 font-medium py-2">
                 Login
               </Link>
@@ -266,6 +272,7 @@ const LandingPage = () => {
               <ul className="space-y-2">
                 <li><a href="#features" className="text-gray-400 hover:text-white transition-colors">Features</a></li>
                 <li><a href="#how-it-works" className="text-gray-400 hover:text-white transition-colors">How It Works</a></li>
+                <li><Link to="/about" className="text-gray-400 hover:text-white transition-colors">About & Developer</Link></li>
                 <li><Link to="/login" className="text-gray-400 hover:text-white transition-colors">Login</Link></li>
                 <li><Link to="/register" className="text-gray-400 hover:text-white transition-colors">Register</Link></li>
               </ul>
