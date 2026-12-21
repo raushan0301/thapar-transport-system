@@ -36,7 +36,6 @@ const HeadPendingApprovals = lazyPage(() => import('../pages/head/PendingApprova
 const HeadApprovalHistory = lazyPage(() => import('../pages/head/ApprovalHistory'));
 // Admin Pages
 const AdminDashboard = lazyPage(() => import('../pages/admin/AdminDashboard'));
-const AdminPendingReview = lazyPage(() => import('../pages/admin/PendingReview'));
 const VehicleAssignment = lazyPage(() => import('../pages/admin/VehicleAssignment'));
 const TravelCompletion = lazyPage(() => import('../pages/admin/TravelCompletion'));
 const VehicleManagement = lazyPage(() => import('../pages/admin/VehicleManagement'));
@@ -59,7 +58,7 @@ const requestPages = [NewRequest, MyRequests, RequestDetails];
 const PAGES_BY_ROLE = {
   [ROLES.USER]: [UserDashboard, ...requestPages],
   [ROLES.HEAD]: [HeadDashboard, HeadPendingApprovals, HeadApprovalHistory, ...requestPages],
-  [ROLES.ADMIN]: [AdminDashboard, AdminPendingReview, VehicleAssignment, TravelCompletion, UserManagement, ...requestPages],
+  [ROLES.ADMIN]: [AdminDashboard, VehicleAssignment, TravelCompletion, UserManagement, ...requestPages],
   [ROLES.REGISTRAR]: [RegistrarDashboard, RegistrarPendingApprovals, RegistrarApprovalHistory, ...requestPages],
   [ROLES.DRIVER]: [DriverDashboard, MyAssignments, DriverProfile],
 };
@@ -259,7 +258,8 @@ const AppRoutes = () => {
         element={
           <PrivateRoute>
             <RoleRoute allowedRoles={[ROLES.ADMIN]}>
-              <AdminPendingReview />
+              {/* The admin review step was removed; old links land on vehicle assignment */}
+              <Navigate to="/admin/vehicle-assignment" replace />
             </RoleRoute>
           </PrivateRoute>
         }

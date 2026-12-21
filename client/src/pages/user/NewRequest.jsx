@@ -13,7 +13,7 @@ import { validateTransportRequest } from '../../utils/validators';
 import { handleSupabaseError, showSuccess } from '../../utils/errorHandler';
 import { FileText, Send, Calendar, MapPin, Users, Info, User, Phone, Clock } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { ROLES } from '../../utils/constants';
+import { ROLES, firstStatusFor } from '../../utils/constants';
 
 const NewRequest = () => {
   const navigate = useNavigate();
@@ -100,7 +100,7 @@ const NewRequest = () => {
         head_id: isPrivilegedRole ? null : (formData.head_id || null),
         custom_head_email: isPrivilegedRole ? null : (formData.custom_head_email || null),
         head_type: isPrivilegedRole ? null : formData.head_type,
-        current_status: isPrivilegedRole ? 'pending_admin' : 'pending_head',
+        current_status: firstStatusFor(profile?.role),
         is_editable: true,
       };
 

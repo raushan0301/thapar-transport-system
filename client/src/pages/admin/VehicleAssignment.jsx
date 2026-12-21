@@ -26,6 +26,51 @@ const VehicleAssignment = () => {
   const [driverName, setDriverName] = useState('');
   const [driverPhone, setDriverPhone] = useState('');
   const [assigning, setAssigning] = useState(false);
+  const [rejectTarget, setRejectTarget] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejecting, setRejecting] = useState(false);
+
+  // Admin can still turn a request down here, e.g. when no vehicle is free
+  const handleReject = async () => {
+    if (!rejectReason.trim()) {
+      toast.error('Please provide a reason for rejection');
+      return;
+    }
+    setRejecting(true);
+    try {
+      const { error: approvalError } = await supabase.from('approvals').insert([{
+        request_id: rejectTarget.id,
+        approver_id: user.id,
+        approver_role: 'admin',
+        action: 'rejected',
+        comment: rejectReason.trim(),
+        approved_at: new Date().toISOString(),
+      }]);
+      if (approvalError) throw approvalError;
+
+      const { error: updateError } = await supabase
+        .from('transport_requests')
+        .update({ current_status: 'rejected', updated_at: new Date().toISOString() })
+        .eq('id', rejectTarget.id);
+      if (updateError) throw updateError;
+
+      await createNotification({
+        user_id: rejectTarget.user_id,
+        title: 'Request Rejected by Admin',
+        message: `Your transport request ${rejectTarget.request_number} has been rejected. Reason: ${rejectReason.trim()}`,
+        type: 'rejection',
+        related_request_id: rejectTarget.id,
+      });
+
+      toast.success('Request rejected');
+      setRejectTarget(null);
+      fetchData();
+    } catch (err) {
+      toast.error(`Failed to reject request: ${err.message}`);
+    } finally {
+      setRejecting(false);
+    }
+  };
 
   useEffect(() => {
     fetchData();
@@ -314,7 +359,10 @@ const VehicleAssignment = () => {
                       </span>
                     </td>
                     <td className="px-6 py-4">
-                      <Button variant="primary" size="sm" onClick={() => handleAssignClick(req)}>Assign Vehicle</Button>
+                      <div className="flex items-center gap-2">
+                        <Button variant="primary" size="sm" onClick={() => handleAssignClick(req)}>Assign Vehicle</Button>
+                        <Button variant="ghost" size="sm" className="text-red-600 hover:bg-red-50" onClick={() => { setRejectTarget(req); setRejectReason(''); }}>Reject</Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -478,6 +526,37 @@ const VehicleAssignment = () => {
                   </>
                 )}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reject Modal */}
+      {rejectTarget && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full animate-slideUp">
+            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+              <h2 className="text-2xl font-bold text-gray-900">Reject Request</h2>
+              <button onClick={() => setRejectTarget(null)} className="text-gray-400 hover:text-gray-600">
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-gray-600">
+                Request <span className="font-semibold text-gray-900">{rejectTarget.request_number}</span> by {rejectTarget.user?.full_name || 'N/A'}. The requester will be notified with your reason.
+              </p>
+              <label className="block text-sm font-medium text-gray-700">Reason for Rejection (Required)</label>
+              <textarea
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                rows={4}
+                placeholder="e.g. No vehicle is available on this date"
+                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500"
+              />
+              <div className="flex justify-end gap-3">
+                <Button variant="ghost" onClick={() => setRejectTarget(null)} disabled={rejecting}>Cancel</Button>
+                <Button variant="danger" onClick={handleReject} loading={rejecting} disabled={rejecting}>Confirm Rejection</Button>
+              </div>
             </div>
           </div>
         </div>

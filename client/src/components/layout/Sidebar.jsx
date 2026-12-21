@@ -50,13 +50,11 @@ const Sidebar = ({ isOpen, onClose }) => {
         }
 
         if (profile.role === ROLES.ADMIN) {
-          const { count: pendingCount } = await supabase.from('transport_requests').select('*', { count: 'exact', head: true }).eq('current_status', 'pending_admin');
           const { count: vehicleCount } = await supabase.from('transport_requests').select('*', { count: 'exact', head: true }).eq('current_status', 'approved_awaiting_vehicle');
           const { count: travelCount } = await supabase.from('transport_requests').select('*', { count: 'exact', head: true }).in('current_status', ['vehicle_assigned', 'travel_completed']);
           
           setCounts(prev => ({
             ...prev,
-            adminPending: pendingCount || 0,
             vehicleAssignment: vehicleCount || 0,
             travelCompletion: travelCount || 0
           }));
@@ -124,7 +122,6 @@ const Sidebar = ({ isOpen, onClose }) => {
         ...commonItems,
         { name: 'New Request', path: '/new-request', icon: FileText },
         { name: 'My Requests', path: '/my-requests', icon: Clock },
-        { name: 'Pending Review', path: '/admin/pending', icon: CheckCircle, badge: counts.adminPending },
         { name: 'Vehicle Assignment', path: '/admin/vehicle-assignment', icon: Car, badge: counts.vehicleAssignment },
         { name: 'Travel Completion', path: '/admin/travel-completion', icon: XCircle, badge: counts.travelCompletion },
         { name: 'Vehicle Management', path: '/admin/vehicles', icon: Car },

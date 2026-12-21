@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { createNotification, notifyAdmins, notifyRegistrars } from '../../services/requestService';
 import Button from '../common/Button';
-import { Check, X, Send } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const RequestActions = ({ request, onActionComplete }) => {
@@ -28,13 +28,6 @@ const RequestActions = ({ request, onActionComplete }) => {
                 { type: 'approve_head', label: 'Approve', icon: <Check className="w-4 h-4" strokeWidth={2.5} />, color: 'bg-emerald-600 text-white border border-transparent hover:bg-emerald-700 shadow-sm hover:shadow focus:ring-emerald-500' }
             ];
         }
-    } else if (role === 'admin' && request.current_status === 'pending_admin') {
-        canAct = true;
-        actions = [
-            { type: 'reject', label: 'Reject', icon: <X className="w-4 h-4" strokeWidth={2.5} />, color: 'bg-white text-gray-700 border border-gray-300 hover:bg-red-50 hover:text-red-700 hover:border-red-300 shadow-sm focus:ring-red-500' },
-            { type: 'approve_route', label: 'Approve & Route', icon: <Send className="w-4 h-4" strokeWidth={2} />, color: 'bg-indigo-600 text-white border border-transparent hover:bg-indigo-700 shadow-sm hover:shadow focus:ring-indigo-500' },
-            { type: 'approve_direct', label: 'Approve Directly', icon: <Check className="w-4 h-4" strokeWidth={2.5} />, color: 'bg-emerald-600 text-white border border-transparent hover:bg-emerald-700 shadow-sm hover:shadow focus:ring-emerald-500' }
-        ];
     } else if (role === 'registrar' && request.current_status === 'pending_registrar') {
         canAct = true;
         actions = [
@@ -72,18 +65,9 @@ const RequestActions = ({ request, onActionComplete }) => {
                 notificationTitle = `Request Rejected by ${role.charAt(0).toUpperCase() + role.slice(1)}`;
                 notificationMessage = `Your transport request has been rejected. Reason: ${comment}`;
             } else if (modalType === 'approve_head') {
-                nextStatus = 'pending_admin';
-                notificationTitle = 'Request Approved by Head';
-                notificationMessage = 'Your transport request has been approved and forwarded to the Admin.';
-            } else if (modalType === 'approve_route') {
                 nextStatus = 'pending_registrar';
-                notificationTitle = 'Request Approved by Admin';
-                notificationMessage = 'Your transport request has been approved by the Admin and sent to the Registrar.';
-            } else if (modalType === 'approve_direct') {
-                nextStatus = 'approved_awaiting_vehicle';
-                notificationTitle = 'Direct Approval by Admin';
-                notificationMessage = 'Your transport request has been directly approved by the Admin.';
-                if (!logComment) logComment = 'Direct Admin Approval';
+                notificationTitle = 'Request Approved by Head';
+                notificationMessage = 'Your transport request has been approved and forwarded to the Registrar.';
             } else if (modalType === 'approve_registrar') {
                 nextStatus = 'approved_awaiting_vehicle';
                 notificationTitle = 'Request Approved by Registrar';
@@ -126,16 +110,9 @@ const RequestActions = ({ request, onActionComplete }) => {
 
             // Route-specific notifications
             if (modalType === 'approve_head') {
-                await notifyAdmins({
-                    title: 'New Request for Review',
-                    message: `Transport request ${request.request_number} has been approved by Head and is ready for your review.`,
-                    type: 'new_request',
-                    related_request_id: request.id
-                });
-            } else if (modalType === 'approve_route') {
                 await notifyRegistrars({
-                    title: 'New Request for Final Approval',
-                    message: `Transport request ${request.request_number} has been routed to you for final approval.`,
+                    title: 'New Request for Approval',
+                    message: `Transport request ${request.request_number} has been approved by Head and is awaiting your approval.`,
                     type: 'new_request',
                     related_request_id: request.id
                 });

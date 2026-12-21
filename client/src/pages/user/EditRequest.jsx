@@ -9,7 +9,7 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { ArrowLeft, Save, FileText, MapPin, Calendar, Users, Clock, User, Phone } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { ROLES } from '../../utils/constants';
+import { firstStatusFor } from '../../utils/constants';
 import { stripDriverLog } from '../../utils/driverLog';
 
 const EditRequest = () => {
@@ -120,8 +120,7 @@ const EditRequest = () => {
 
             // If resubmitting a rejected request, reset status based on role
             if (isResubmit) {
-                const isPrivileged = [ROLES.HEAD, ROLES.ADMIN, ROLES.REGISTRAR].includes(profile?.role);
-                updateData.current_status = isPrivileged ? 'pending_admin' : 'pending_head';
+                updateData.current_status = firstStatusFor(profile?.role);
                 updateData.submitted_at = new Date().toISOString(); // Refresh submission date
             }
 
@@ -136,13 +135,20 @@ const EditRequest = () => {
             
             // Send notifications if resubmitting
             if (isResubmit) {
-                const { createNotification, notifyAdmins } = await import('../../services/requestService');
+                const { createNotification, notifyAdmins, notifyRegistrars } = await import('../../services/requestService');
                 
-                if (updateData.current_status === 'pending_admin') {
-                    await notifyAdmins({
+                if (updateData.current_status === 'pending_registrar') {
+                    await notifyRegistrars({
                         title: 'Rejected Request Resubmitted',
                         message: `Transport request (${data.request_number}) has been resubmitted and is awaiting your approval.`,
                         type: 'new_request',
+                        related_request_id: id
+                    });
+                } else if (updateData.current_status === 'approved_awaiting_vehicle') {
+                    await notifyAdmins({
+                        title: 'Vehicle Assignment Pending',
+                        message: `Request ${data.request_number} has been resubmitted by the Registrar. Please assign a vehicle.`,
+                        type: 'info',
                         related_request_id: id
                     });
                 } else if (updateData.current_status === 'pending_head' && data.head_id) {

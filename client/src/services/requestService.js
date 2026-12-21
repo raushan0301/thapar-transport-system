@@ -86,15 +86,27 @@ export const createRequest = async (requestData) => {
       }
     }
     
-    // Notify all admins about the new request
-    const adminMessage = data.current_status === 'pending_admin'
-      ? `A new transport request (${data.request_number}) is awaiting your approval.`
-      : `A new transport request (${data.request_number}) has been submitted and is awaiting Head approval.`;
+    // Tell whoever acts next. Admins hear about every request; they act once it
+    // reaches vehicle assignment.
+    if (data.current_status === 'pending_registrar') {
+      await notifyRegistrars({
+        title: 'New Request for Approval',
+        message: `A new transport request (${data.request_number}) is awaiting your approval.`,
+        type: 'new_request',
+        related_request_id: data.id,
+      });
+    }
+
+    const adminMessage = {
+      approved_awaiting_vehicle: `A new transport request (${data.request_number}) from the Registrar is ready for vehicle assignment.`,
+      pending_registrar: `A new transport request (${data.request_number}) has been submitted and is awaiting Registrar approval.`,
+    }[data.current_status]
+      || `A new transport request (${data.request_number}) has been submitted and is awaiting Head approval.`;
 
     await notifyAdmins({
-      title: 'New Transport Request Submission',
+      title: data.current_status === 'approved_awaiting_vehicle' ? 'Vehicle Assignment Pending' : 'New Transport Request Submission',
       message: adminMessage,
-      type: 'new_request',
+      type: data.current_status === 'approved_awaiting_vehicle' ? 'info' : 'new_request',
       related_request_id: data.id,
     });
 

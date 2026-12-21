@@ -96,7 +96,6 @@ const FilterBar = ({ filters, onFilterChange, onClearFilters }) => {
                         >
                             <option value="all">All Status</option>
                             <option value="pending_head">Pending Head</option>
-                            <option value="pending_admin">Pending Admin</option>
                             <option value="pending_registrar">Pending Registrar</option>
                             <option value="approved_awaiting_vehicle">Awaiting Vehicle</option>
                             <option value="vehicle_assigned">Vehicle Assigned</option>

@@ -104,7 +104,7 @@ const RequestDetails = () => {
   // Check if request can be edited (by owner, not yet fully approved)
   const canEdit = isOwner && (
     request.current_status === 'pending_head' || 
-    request.current_status === 'pending_admin' || 
+    request.current_status === 'pending_registrar' || 
     request.current_status === 'draft'
   );
 

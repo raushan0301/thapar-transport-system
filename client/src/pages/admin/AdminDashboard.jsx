@@ -47,9 +47,8 @@ const AdminDashboard = () => {
     const { today, start, end } = utcDay();
     switch (filter) {
       case 'needs_approval':
-        return query.or(
-          `current_status.eq.pending_admin,and(current_status.eq.pending_head,custom_head_email.eq.${filterValue(user.email)})`
-        );
+        // Requests the Registrar still has to approve: coming to the admin next
+        return query.eq('current_status', 'pending_registrar');
       case 'assign_vehicle':
         return query.eq('current_status', 'approved_awaiting_vehicle');
       case 'on_duty':
@@ -62,7 +61,7 @@ const AdminDashboard = () => {
       case 'today_schedule':
         return query.eq('date_of_visit', today).not('current_status', 'in', '(rejected,cancelled)');
       default:
-        return query.in('current_status', ['pending_admin', 'approved_awaiting_vehicle']);
+        return query.eq('current_status', 'approved_awaiting_vehicle');
     }
   };
 
@@ -156,13 +155,13 @@ const AdminDashboard = () => {
   const statsData = [
     {
       id: 'needs_approval',
-      title: 'Needs Approval',
+      title: 'With Registrar',
       value: stats.needsApproval,
       icon: Clock,
       color: 'amber',
       shadowColor: 'shadow-amber-500/50',
       classes: getColorClasses('amber'),
-      path: '/admin/pending'
+      path: '/admin/vehicle-assignment'
     },
     {
       id: 'assign_vehicle',
@@ -212,7 +211,7 @@ const AdminDashboard = () => {
       color: 'cyan',
       shadowColor: 'shadow-cyan-500/50',
       classes: getColorClasses('cyan'),
-      path: '/admin/pending'
+      path: '/admin/vehicle-assignment'
     },
   ];
 
@@ -288,7 +287,7 @@ const AdminDashboard = () => {
                     {activeFilter === 'on_duty' ? 'On Duty Vehicles' : 
                      activeFilter === 'completed_today' ? 'Completed Today' : 
                      activeFilter === 'today_schedule' ? "Today's Schedule" : 
-                     activeFilter === 'needs_approval' ? 'Needs Approval' :
+                     activeFilter === 'needs_approval' ? 'With Registrar' :
                      activeFilter === 'assign_vehicle' ? 'Assign Vehicle' :
                      activeFilter === 'fleet' ? 'Fleet On Standby' :
                      'Priority Tasks'}

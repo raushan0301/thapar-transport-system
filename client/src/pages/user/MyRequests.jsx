@@ -81,7 +81,7 @@ const MyRequests = () => {
               <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none">
                 <option value="all">All Status</option>
                 <option value="pending_head">Pending Head</option>
-                <option value="pending_admin">Pending Admin</option>
+                <option value="pending_registrar">Pending Registrar</option>
                 <option value="approved_awaiting_vehicle">Awaiting Vehicle</option>
                 <option value="vehicle_assigned">Vehicle Assigned</option>
                 <option value="closed">Closed</option>

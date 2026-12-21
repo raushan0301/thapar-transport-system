@@ -7,7 +7,7 @@ import Loader from '../../components/common/Loader';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
-import { createNotification, notifyAdmins } from '../../services/requestService';
+import { createNotification, notifyRegistrars } from '../../services/requestService';
 import { ArrowLeft, User, MapPin, Calendar, Users, FileText, Clock, Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { stripDriverLog } from '../../utils/driverLog';
@@ -73,7 +73,7 @@ const HeadReviewRequest = () => {
         setActionLoading(true);
         try {
             const action = modalType === 'approve' ? 'approved' : 'rejected';
-            const nextStatus = modalType === 'approve' ? 'pending_admin' : 'rejected';
+            const nextStatus = modalType === 'approve' ? 'pending_registrar' : 'rejected';
 
             // Create approval record
             const { error: approvalError } = await supabase
@@ -105,17 +105,17 @@ const HeadReviewRequest = () => {
                 user_id: request.user_id,
                 title: modalType === 'approve' ? 'Request Approved by Head' : 'Request Rejected by Head',
                 message: modalType === 'approve' 
-                    ? `Your transport request has been approved and forwarded to the Admin.` 
+                    ? `Your transport request has been approved and forwarded to the Registrar.` 
                     : `Your transport request has been rejected. Reason: ${comment}`,
                 type: modalType === 'approve' ? 'approval' : 'rejection',
                 related_request_id: request.id
             });
 
-            // If approved, also notify All Admins
+            // If approved, the Registrar is next
             if (modalType === 'approve') {
-                await notifyAdmins({
-                    title: 'New Request for Review',
-                    message: `Transport request ${request.request_number} has been approved by ${profile?.department || 'Department'} Head and is ready for your review.`,
+                await notifyRegistrars({
+                    title: 'New Request for Approval',
+                    message: `Transport request ${request.request_number} has been approved by ${profile?.department || 'Department'} Head and is awaiting your approval.`,
                     type: 'new_request',
                     related_request_id: request.id
                 });
