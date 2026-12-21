@@ -33,5 +33,8 @@ installed over the old one; drivers would have to uninstall and reinstall.
 ## New version
 
 1. Raise `versionCode` and `versionName` in `android/app/build.gradle`.
-2. `npm run build:apk`
-3. Put the APK on the download page (Phase 4).
+2. `npm run build:apk` (with `JAVA_HOME` set to Java 21, e.g. `/opt/homebrew/opt/openjdk@21`)
+3. `npm run publish:web -- "What changed"` copies it to `client/public/downloads`
+   and updates `driver-app.json`.
+4. Commit and deploy the website. Drivers see "Update available" in the app, and
+   the download page at `/driver-app` serves the new file.
