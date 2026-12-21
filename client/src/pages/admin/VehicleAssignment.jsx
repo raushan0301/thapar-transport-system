@@ -118,6 +118,7 @@ const VehicleAssignment = () => {
         .from('drivers')
         .select('*')
         .eq('is_available', true)
+        .not('user_id', 'is', null) // only drivers with an app account: they start trips with the OTP
         .order('full_name', { ascending: true });
 
       if (driversError && driversError.code !== '42P01' && driversError.code !== 'PGRST205') {
@@ -176,21 +177,6 @@ const VehicleAssignment = () => {
       finalDriverName = d.full_name;
       finalDriverPhone = d.phone;
 
-      if (!d.user_id) {
-          // Try to find the driver's account by phone or name and link it
-          const { data: userData } = await supabase
-            .from('users')
-            .select('id')
-            .eq('role', 'driver')
-            .or(`phone.eq.${finalDriverPhone},full_name.ilike.${finalDriverName}`)
-            .maybeSingle();
-          if (!userData) {
-              toast.error(`${finalDriverName} has no app account yet. Create a driver account for them in User Management first.`);
-              return;
-          }
-          await supabase.from('drivers').update({ user_id: userData.id }).eq('id', finalDriverId);
-          d.user_id = userData.id;
-      }
 
       // Update request with vehicle and driver details
       const updatePayload = {
@@ -438,7 +424,7 @@ const VehicleAssignment = () => {
                       <option value="">-- Select a driver --</option>
                       {drivers.map((driver) => (
                         <option key={driver.id} value={driver.id}>
-                          {driver.full_name} ({driver.phone}){driver.user_id ? '' : ' · no app account yet'}
+                          {driver.full_name} ({driver.phone})
                         </option>
                       ))}
                     </select>
@@ -446,7 +432,7 @@ const VehicleAssignment = () => {
                   </>
                 ) : (
                   <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                    No drivers are free right now. Add drivers, each with an app account, in User Management.
+                    No drivers with an app account are free right now. A driver shows here once they have a driver account in User Management and are linked to their driver record.
                   </p>
                 )}
               </div>
