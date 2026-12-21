@@ -12,6 +12,7 @@ import toast from 'react-hot-toast';
 import RequestActions from '../../components/requests/RequestActions';
 import TripReview from '../../components/requests/TripReview';
 import TripOtpCard from '../../components/requests/TripOtpCard';
+import TripMapSection from '../../components/maps/TripMapSection';
 import api from '../../services/api';
 import DriverLogCard from '../../components/common/DriverLogCard';
 import { stripDriverLog } from '../../utils/driverLog';
@@ -158,6 +159,9 @@ const RequestDetails = () => {
 
         {/* The requester gives this OTP to the driver to start the trip */}
         <TripOtpCard request={request} userId={user?.id} />
+
+        {/* Planned route, live tracking or replay, by stage */}
+        <TripMapSection request={request} onStatusChange={fetchRequestDetails} />
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Main Details */}

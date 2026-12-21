@@ -38,6 +38,7 @@ const HeadApprovalHistory = lazyPage(() => import('../pages/head/ApprovalHistory
 const AdminDashboard = lazyPage(() => import('../pages/admin/AdminDashboard'));
 const VehicleAssignment = lazyPage(() => import('../pages/admin/VehicleAssignment'));
 const TravelCompletion = lazyPage(() => import('../pages/admin/TravelCompletion'));
+const LiveFleet = lazyPage(() => import('../pages/admin/LiveFleet'));
 const VehicleManagement = lazyPage(() => import('../pages/admin/VehicleManagement'));
 const UserManagement = lazyPage(() => import('../pages/admin/UserManagement'));
 const RateSettings = lazyPage(() => import('../pages/admin/RateSettings'));
@@ -270,6 +271,16 @@ const AppRoutes = () => {
           <PrivateRoute>
             <RoleRoute allowedRoles={[ROLES.ADMIN]}>
               <VehicleAssignment />
+            </RoleRoute>
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/admin/live-fleet"
+        element={
+          <PrivateRoute>
+            <RoleRoute allowedRoles={[ROLES.ADMIN]}>
+              <LiveFleet />
             </RoleRoute>
           </PrivateRoute>
         }

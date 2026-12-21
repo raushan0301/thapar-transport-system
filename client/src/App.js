@@ -4,6 +4,7 @@ import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
 import AppRoutes from './routes/AppRoutes';
+import DriverLocationSharing from './components/driver/DriverLocationSharing';
 
 function App() {
   return (
@@ -11,6 +12,8 @@ function App() {
       <AuthProvider>
         <NotificationProvider>
           <AppRoutes />
+          {/* Drivers on the website share their location during a trip's tracking window */}
+          <DriverLocationSharing />
           <Toaster
             position="top-right"
             toastOptions={{

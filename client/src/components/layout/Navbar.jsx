@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import Avatar from '../common/Avatar';
 import NotificationPanel from '../notifications/NotificationPanel';
 import { useNotifications } from '../../context/NotificationContext';
+import InstallAppButton from '../common/InstallAppButton';
 
 const Navbar = ({ onMenuClick }) => {
   const { profile, signOut } = useAuth();
@@ -38,6 +39,7 @@ const Navbar = ({ onMenuClick }) => {
 
           {/* Right Side - Notifications & Profile */}
           <div className="flex items-center gap-4">
+            <InstallAppButton />
             {/* Notifications */}
             <div className="relative">
               <button

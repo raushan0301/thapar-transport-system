@@ -12,3 +12,10 @@ root.render(
     <App />
   </React.StrictMode>
 );
+
+// Makes the site installable as an app (home screen icon, full screen)
+if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}

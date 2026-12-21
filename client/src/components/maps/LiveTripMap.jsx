@@ -1,0 +1,221 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap } from 'react-leaflet';
+import { Navigation, LocateFixed, Clock, Route as RouteIcon, Wifi, WifiOff } from 'lucide-react';
+import { TILE_URL, TILE_ATTRIBUTION, DEFAULT_CENTER, pickupIcon, destinationIcon, metresBetween } from './mapBasics';
+import AnimatedCar from './AnimatedCar';
+import {
+  fetchTripTracking, roadRoute, connectLive, releaseLive, STATE_INFO, formatEta, formatKm, timeAgo,
+} from '../../services/trackingApi';
+
+const ROUTE_REFRESH_MS = 60 * 1000;
+const ROUTE_REFRESH_METRES = 300;
+const POLL_MS = 20 * 1000;
+
+// Fits the map to the trip once, then leaves it to the user (or the follow mode)
+const FitOnce = ({ points }) => {
+  const map = useMap();
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current || !points.length) return;
+    done.current = true;
+    if (points.length === 1) map.setView(points[0], 15);
+    else map.fitBounds(points, { padding: [50, 50], maxZoom: 16 });
+  }, [map, points]);
+  return null;
+};
+
+const Recenter = ({ target, trigger }) => {
+  const map = useMap();
+  useEffect(() => { if (trigger && target) map.setView(target, Math.max(map.getZoom(), 15)); }, [trigger]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+};
+
+/**
+ * The live map on a request page: the driver's car moving towards the pickup point,
+ * then towards the destination, with the road driven so far, ETA and distance left.
+ */
+const LiveTripMap = ({ requestId, onStatusChange }) => {
+  const [trip, setTrip] = useState(null);
+  const [state, setState] = useState(null);
+  const [points, setPoints] = useState([]);
+  const [route, setRoute] = useState(null);
+  const [follow, setFollow] = useState(true);
+  const [recenter, setRecenter] = useState(0);
+  const [live, setLive] = useState(false);
+  const [error, setError] = useState(null);
+  const [, tick] = useState(0);
+  const routeFor = useRef({ at: 0, from: null, to: null });
+  const lastAt = useRef(null);
+  const statusRef = useRef(null);
+  // Kept in a ref so a new function from the page doesn't restart the live connection
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
+
+  const last = points[points.length - 1] || null;
+
+  const load = useCallback(async (after) => {
+    try {
+      const res = await fetchTripTracking(requestId, after);
+      setTrip(res.trip);
+      setState(res.state);
+      if (statusRef.current && statusRef.current !== res.trip.current_status) onStatusChangeRef.current?.();
+      statusRef.current = res.trip.current_status;
+      if (res.points?.length) {
+        setPoints((prev) => {
+          const seen = new Set(prev.map((p) => p.recorded_at));
+          const merged = after ? [...prev, ...res.points.filter((p) => !seen.has(p.recorded_at))] : res.points;
+          lastAt.current = merged[merged.length - 1]?.recorded_at || lastAt.current;
+          return merged;
+        });
+      }
+      setError(null);
+    } catch (err) {
+      setError(err.message || 'Could not load the live map');
+    }
+  }, [requestId]);
+
+  // First load, then live updates over WebSockets (polling when the connection is down)
+  useEffect(() => {
+    load();
+    const socket = connectLive();
+    const watch = () => socket.emit('watch-trip', requestId, (r) => setLive(!!r?.ok));
+    const onLocation = (p) => {
+      if (p.request_id !== requestId) return;
+      setPoints((prev) => (prev.some((x) => x.recorded_at === p.recorded_at) ? prev : [...prev, p]));
+      lastAt.current = p.recorded_at;
+    };
+    const onState = (s) => {
+      if (s.request_id !== requestId) return;
+      setState(s.state);
+      if (s.current_status !== statusRef.current) load(lastAt.current); // started or finished
+    };
+    const onConnect = () => { watch(); load(lastAt.current); }; // catch up on missed points
+    const onDisconnect = () => setLive(false);
+
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('location', onLocation);
+    socket.on('trip-state', onState);
+    if (socket.connected) watch();
+
+    const poll = setInterval(() => { if (!socket.connected) load(lastAt.current); }, POLL_MS);
+    const clock = setInterval(() => tick((n) => n + 1), 10000);
+    return () => {
+      socket.emit('unwatch-trip', requestId);
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('location', onLocation);
+      socket.off('trip-state', onState);
+      releaseLive();
+      clearInterval(poll);
+      clearInterval(clock);
+    };
+  }, [requestId, load]);
+
+  const pickup = trip?.pickup;
+  const destination = trip?.destination;
+  const started = trip?.current_status === 'in_progress';
+  const target = started ? destination : pickup;
+
+  // Road route from the car to where it is going (or pickup to destination before any GPS)
+  useEffect(() => {
+    const from = last;
+    const start = from || pickup;
+    const end = from ? target : destination;
+    if (!start || !end) { setRoute(null); return; }
+    const r = routeFor.current;
+    const fresh = Date.now() - r.at < ROUTE_REFRESH_MS
+      && r.from && metresBetween(r.from, start) < ROUTE_REFRESH_METRES
+      && r.to && r.to.lat === end.lat && r.to.lng === end.lng;
+    if (fresh) return;
+    routeFor.current = { at: Date.now(), from: start, to: end };
+    roadRoute(start, end).then((res) => setRoute(res ? { ...res, fromCar: !!from } : null));
+  }, [last?.lat, last?.lng, started, pickup, destination, target]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const trail = useMemo(() => {
+    const from = started && trip?.trip_started_at ? trip.trip_started_at : null;
+    return points.filter((p) => !from || p.recorded_at >= from).map((p) => [p.lat, p.lng]);
+  }, [points, started, trip?.trip_started_at]);
+  const approach = useMemo(() => {
+    if (!started || !trip?.trip_started_at) return [];
+    return points.filter((p) => p.recorded_at < trip.trip_started_at).map((p) => [p.lat, p.lng]);
+  }, [points, started, trip?.trip_started_at]);
+
+  const fitPoints = useMemo(() => [
+    ...(last ? [[last.lat, last.lng]] : []),
+    ...(pickup ? [[pickup.lat, pickup.lng]] : []),
+    ...(destination ? [[destination.lat, destination.lng]] : []),
+  ], [last, pickup, destination]);
+
+  if (error && !trip) return <div className="bg-white rounded-xl border border-gray-200 p-6 text-sm text-gray-500">{error}</div>;
+  if (!trip) return <div className="bg-white rounded-xl border border-gray-200 h-80 animate-pulse" />;
+
+  const info = STATE_INFO[state] || STATE_INFO.waiting;
+  const heading = state === 'waiting'
+    ? `Live tracking starts at ${trip.opens_at ? new Date(trip.opens_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'trip time'}`
+    : started ? 'Heading to destination' : 'Driver heading to pickup';
+
+  return (
+    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+      <div className="p-4 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100">
+        <div className="flex items-center gap-3">
+          <Navigation className="w-5 h-5 text-blue-600" />
+          <div>
+            <h2 className="text-lg font-bold text-gray-900">Live Trip</h2>
+            <p className="text-xs text-gray-500">{heading}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className={`px-3 py-1 rounded-full text-xs font-bold ${info.bg}`}>{info.label}</span>
+          <span title={live ? 'Live' : 'Reconnecting'} className={live ? 'text-green-600' : 'text-gray-400'}>
+            {live ? <Wifi className="w-4 h-4" /> : <WifiOff className="w-4 h-4" />}
+          </span>
+        </div>
+      </div>
+
+      <div className="relative h-80 md:h-[28rem] z-0">
+        <MapContainer center={DEFAULT_CENTER} zoom={13} className="h-full w-full"
+          whenReady={(e) => e.target.on('dragstart', () => setFollow(false))}>
+          <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} />
+          {route?.coordinates && (
+            <Polyline positions={route.coordinates}
+              pathOptions={{ color: '#2563eb', weight: 5, opacity: route.fromCar ? 0.75 : 0.35, dashArray: route.fromCar ? null : '8 10' }} />
+          )}
+          {approach.length > 1 && <Polyline positions={approach} pathOptions={{ color: '#9ca3af', weight: 4 }} />}
+          {trail.length > 1 && <Polyline positions={trail} pathOptions={{ color: '#111827', weight: 5 }} />}
+          {pickup && <Marker position={[pickup.lat, pickup.lng]} icon={pickupIcon}><Popup><b>Pickup</b><br />{pickup.address}</Popup></Marker>}
+          {destination && <Marker position={[destination.lat, destination.lng]} icon={destinationIcon}><Popup><b>Destination</b><br />{destination.address}</Popup></Marker>}
+          {last && <AnimatedCar position={last} color={info.color === '#6b7280' ? '#111827' : info.color} follow={follow} duration={2500} />}
+          <FitOnce points={fitPoints} />
+          <Recenter target={last ? [last.lat, last.lng] : null} trigger={recenter} />
+        </MapContainer>
+        {last && (
+          <button type="button" onClick={() => { setFollow(true); setRecenter((n) => n + 1); }}
+            className={`absolute bottom-4 right-4 z-[1000] px-3 py-2 rounded-full shadow-lg text-xs font-bold flex items-center gap-1 ${follow ? 'bg-blue-600 text-white' : 'bg-white text-gray-800'}`}>
+            <LocateFixed className="w-4 h-4" /> {follow ? 'Following car' : 'Re-centre'}
+          </button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-3 divide-x divide-gray-100 text-center">
+        <div className="p-3">
+          <p className="text-[10px] font-bold text-gray-400 uppercase">{started ? 'ETA to destination' : 'ETA to pickup'}</p>
+          <p className="text-lg font-black text-gray-900">{route?.fromCar ? formatEta(route.duration_s) : '—'}</p>
+        </div>
+        <div className="p-3">
+          <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center justify-center gap-1"><RouteIcon className="w-3 h-3" /> Distance left</p>
+          <p className="text-lg font-black text-gray-900">{route?.fromCar ? formatKm(route.distance_m) : '—'}</p>
+        </div>
+        <div className="p-3">
+          <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center justify-center gap-1"><Clock className="w-3 h-3" /> Last update</p>
+          <p className={`text-lg font-black ${state === 'signal_lost' ? 'text-red-600' : 'text-gray-900'}`}>{last ? timeAgo(last.recorded_at) : '—'}</p>
+        </div>
+      </div>
+      {!pickup && (
+        <p className="px-4 pb-4 text-xs text-gray-500">This request has no pickup or destination pin, so no ETA can be shown.</p>
+      )}
+    </div>
+  );
+};
+
+export default LiveTripMap;

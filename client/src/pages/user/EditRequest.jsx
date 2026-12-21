@@ -10,6 +10,8 @@ import { supabase } from '../../services/supabase';
 import { ArrowLeft, Save, FileText, MapPin, Calendar, Users, Clock, User, Phone } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { firstStatusFor } from '../../utils/constants';
+import TripLocationPicker from '../../components/maps/TripLocationPicker';
+import { pinsToFields, fieldsToPins } from '../../utils/tripPins';
 import { stripDriverLog } from '../../utils/driverLog';
 
 const EditRequest = () => {
@@ -32,6 +34,8 @@ const EditRequest = () => {
         guest_contact: '',
     });
     const [attachments, setAttachments] = useState([]);
+    const [pins, setPins] = useState({ pickup: null, destination: null });
+    const [pinErrors, setPinErrors] = useState({});
 
     useEffect(() => {
         if (id && user?.id) fetchRequest();
@@ -64,6 +68,7 @@ const EditRequest = () => {
             
             setRequest(data);
             setAttachments(data.attachments || []);
+            setPins(fieldsToPins(data));
 
             const savedPurpose = stripDriverLog(data.purpose);
             const cleanPurpose = savedPurpose.split('\n\n[Guest Details]:')[0].split('\n\n[Special Requirements]:')[0] || '';
@@ -102,6 +107,14 @@ const EditRequest = () => {
             toast.error('Please fill in all required fields');
             return;
         }
+        if (!pins.pickup || !pins.destination) {
+            setPinErrors({
+                pickup: pins.pickup ? '' : 'Set the pickup point on the map',
+                destination: pins.destination ? '' : 'Set the destination on the map',
+            });
+            toast.error('Please set the pickup and destination on the map');
+            return;
+        }
 
         setSaving(true);
         try {
@@ -115,6 +128,7 @@ const EditRequest = () => {
                 date_of_visit: formData.date_of_visit,
                 time_of_visit: formData.time_of_visit || null,
                 number_of_persons: formData.number_of_persons ? parseInt(formData.number_of_persons) : null,
+                ...pinsToFields(pins),
                 updated_at: new Date().toISOString(),
             };
 
@@ -233,6 +247,13 @@ const EditRequest = () => {
                                     placeholder="Enter place of visit"
                                     leftIcon={MapPin}
                                     required
+                                />
+
+                                {/* Pickup and destination pins */}
+                                <TripLocationPicker
+                                    value={pins}
+                                    onChange={(next) => { setPins(next); setPinErrors({}); }}
+                                    errors={pinErrors}
                                 />
 
                                 {/* Date and Time */}

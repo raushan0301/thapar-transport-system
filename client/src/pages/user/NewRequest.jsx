@@ -14,6 +14,8 @@ import { handleSupabaseError, showSuccess } from '../../utils/errorHandler';
 import { FileText, Send, Calendar, MapPin, Users, Info, User, Phone, Clock } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { ROLES, firstStatusFor } from '../../utils/constants';
+import TripLocationPicker from '../../components/maps/TripLocationPicker';
+import { pinsToFields } from '../../utils/tripPins';
 
 const NewRequest = () => {
   const navigate = useNavigate();
@@ -23,6 +25,8 @@ const NewRequest = () => {
   const [errors, setErrors] = useState({});
   // uploadedFiles holds cloud file metadata returned from /upload/temp
   const [uploadedFiles, setUploadedFiles] = useState([]);
+  // Pickup and destination pins on the map
+  const [pins, setPins] = useState({ pickup: null, destination: null });
   const [formData, setFormData] = useState({
     department: profile?.department || '',
     designation: profile?.designation || '',
@@ -78,6 +82,9 @@ const NewRequest = () => {
       delete validationErrors.head;
     }
 
+    if (!pins.pickup) validationErrors.pickup = 'Set the pickup point on the map';
+    if (!pins.destination) validationErrors.destination = 'Set the destination on the map';
+
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       toast.error('Please fix the errors in the form');
@@ -102,6 +109,7 @@ const NewRequest = () => {
         head_type: isPrivilegedRole ? null : formData.head_type,
         current_status: firstStatusFor(profile?.role),
         is_editable: true,
+        ...pinsToFields(pins),
       };
 
       const { data: request, error } = await createRequest(requestData);
@@ -162,6 +170,18 @@ const NewRequest = () => {
                   <Input label="Time of Visit" type="time" name="time_of_visit" value={formData.time_of_visit} onChange={handleChange} error={errors.time_of_visit} required leftIcon={Clock} />
                   <Input label="Place of Visit" name="place_of_visit" value={formData.place_of_visit} onChange={handleChange} placeholder="Destination" error={errors.place_of_visit} required leftIcon={MapPin} />
                   <Input label="Number of Persons" type="number" name="number_of_persons" value={formData.number_of_persons} onChange={handleChange} min="1" error={errors.number_of_persons} required leftIcon={Users} />
+                </div>
+
+                {/* Pickup and destination pins */}
+                <div className="mt-6">
+                  <TripLocationPicker
+                    value={pins}
+                    onChange={(next) => {
+                      setPins(next);
+                      setErrors((prev) => ({ ...prev, pickup: '', destination: '' }));
+                    }}
+                    errors={{ pickup: errors.pickup, destination: errors.destination }}
+                  />
                 </div>
 
                 {/* Purpose and Special Requirements */}
