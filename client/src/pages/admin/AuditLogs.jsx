@@ -82,7 +82,7 @@ const AuditLogs = () => {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('all');
-  const [viewMode, setViewMode] = useState('timeline');
+  const [viewMode, setViewMode] = useState('grouped'); // grouped by request by default
   const [expanded, setExpanded] = useState(new Set());
   const [showTabInfo, setShowTabInfo] = useState(false);
 
