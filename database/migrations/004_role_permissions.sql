@@ -1,7 +1,6 @@
 -- 004: Each role can do only its own job, and live updates are switched on.
 --
--- NOT APPLIED YET. Run it in the Supabase SQL editor when you are ready.
--- The website works the same before and after it.
+-- Applied to the live database on 21 Dec 2026 (recorded as 004_role_permissions).
 --
 -- Before this, any signed-in user could make themselves admin, change any user,
 -- and move any request to any status, because two policies allowed every update.
