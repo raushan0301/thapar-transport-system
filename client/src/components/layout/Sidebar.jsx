@@ -12,7 +12,8 @@ import {
   FileSpreadsheet,
   Shield,
   UserCheck,
-  Truck
+  Truck,
+  Info
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ROLES } from '../../utils/constants';
@@ -155,7 +156,7 @@ const Sidebar = ({ isOpen, onClose }) => {
     return commonItems;
   };
 
-  const navItems = getNavItems();
+  const navItems = [...getNavItems(), { name: 'About', path: '/about', icon: Info }];
 
   return (
     <>
