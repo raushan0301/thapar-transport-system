@@ -183,12 +183,20 @@ router.get('/fleet', async (req, res) => {
     try {
         if (req.profile.role !== 'admin') return fail(res, 403, 'Admins only');
         const { data: trips, error } = await supabaseAdmin.from('transport_requests')
-            .select(`${TRIP_FIELDS}, driver_name, driver_contact, user:users!transport_requests_user_id_fkey(full_name, phone, department), vehicle:vehicles(vehicle_number, vehicle_type)`)
+            .select(`${TRIP_FIELDS}, driver_name, driver_contact, user:users!transport_requests_user_id_fkey(full_name, phone, department)`)
             .in('current_status', ['vehicle_assigned', 'in_progress'])
             .order('date_of_visit', { ascending: true });
         if (error) throw error;
 
-        const last = await store.latestPoints(trips.map((t) => t.id));
+        // Requests have no database link to vehicles, so look them up by id
+        const vehicleIds = [...new Set(trips.map((t) => t.vehicle_id).filter(Boolean))];
+        const [last, { data: vehicles }] = await Promise.all([
+            store.latestPoints(trips.map((t) => t.id)),
+            vehicleIds.length
+                ? supabaseAdmin.from('vehicles').select('id, vehicle_number, vehicle_type').in('id', vehicleIds)
+                : Promise.resolve({ data: [] }),
+        ]);
+        const vehicleById = Object.fromEntries((vehicles || []).map((v) => [v.id, v]));
         const now = new Date();
         res.json({
             success: true,
@@ -203,7 +211,7 @@ router.get('/fleet', async (req, res) => {
                 time_of_visit: t.time_of_visit,
                 driver: { name: t.driver_name, phone: t.driver_contact },
                 requester: t.user || null,
-                vehicle: t.vehicle || null,
+                vehicle: vehicleById[t.vehicle_id] || null,
                 pickup: t.pickup_lat != null ? { address: t.pickup_address, lat: t.pickup_lat, lng: t.pickup_lng } : null,
                 destination: t.destination_lat != null ? { address: t.destination_address, lat: t.destination_lat, lng: t.destination_lng } : null,
                 last_point: last[t.id],
