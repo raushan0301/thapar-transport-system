@@ -58,34 +58,17 @@ export const createRequest = async (requestData) => {
 
     if (error) throw error;
 
-    // Create notification for head
-    if (requestData.head_id) {
+    // Tell the department head the database sent it to
+    if (data.current_status === 'pending_head' && data.head_id) {
       await createNotification({
-        user_id: requestData.head_id,
+        user_id: data.head_id,
         title: 'New Transport Request',
-        message: `You have a new transport request pending approval`,
+        message: `You have a new transport request (${data.request_number}) pending approval`,
         type: 'new_request',
         related_request_id: data.id,
       });
-    } else if (requestData.custom_head_email) {
-      // Try to find if the custom head exists as a user to send notification
-      const { data: userData } = await supabase
-        .from('users')
-        .select('id')
-        .eq('email', requestData.custom_head_email)
-        .single();
-      
-      if (userData) {
-        await createNotification({
-          user_id: userData.id,
-          title: 'New Transport Request',
-          message: `You have a new transport request pending approval`,
-          type: 'new_request',
-          related_request_id: data.id,
-        });
-      }
     }
-    
+
     // Tell whoever acts next. Admins hear about every request; they act once it
     // reaches vehicle assignment.
     if (data.current_status === 'pending_registrar') {
@@ -128,28 +111,6 @@ export const updateRequest = async (requestId, updateData) => {
 
     if (error) throw error;
     return { data, error: null };
-  } catch (error) {
-    return { data: null, error };
-  }
-};
-
-// Fetch predefined heads
-export const getPredefinedHeads = async () => {
-  try {
-    const { data, error } = await supabase
-      .from('users')
-      .select('id, full_name, email, department, phone')
-      .eq('role', 'head')
-      .order('full_name', { ascending: true });
-
-    if (error) throw error;
-
-    // Transform data to match expected format (HeadSelector expects { user: {...} })
-    const transformedData = data?.map(head => ({
-      user: head
-    })) || [];
-
-    return { data: transformedData, error: null };
   } catch (error) {
     return { data: null, error };
   }

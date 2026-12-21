@@ -4,14 +4,14 @@ import DashboardLayout from '../../components/layout/DashboardLayout';
 import Input from '../../components/common/Input';
 import Textarea from '../../components/common/Textarea';
 import Button from '../../components/common/Button';
-import HeadSelector from '../../components/forms/HeadSelector';
+import { getMyDepartment, headIsUsable, DEPARTMENT_ROLES } from '../../services/departmentService';
 import FileUpload from '../../components/forms/FileUpload';
 import { useAuth } from '../../context/AuthContext';
 import { createRequest } from '../../services/requestService';
 import { linkAttachment } from '../../services/cloudinaryService';
 import { validateTransportRequest } from '../../utils/validators';
 import { handleSupabaseError, showSuccess } from '../../utils/errorHandler';
-import { FileText, Send, Calendar, MapPin, Users, Info, User, Phone, Clock } from 'lucide-react';
+import { FileText, Send, Calendar, MapPin, Users, Info, User, Phone, Clock, AlertTriangle, Lock } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { ROLES, firstStatusFor } from '../../utils/constants';
 import TripLocationPicker from '../../components/maps/TripLocationPicker';
@@ -35,13 +35,28 @@ const NewRequest = () => {
     place_of_visit: '',
     purpose: '',
     number_of_persons: 1,
-    head_id: '',
-    custom_head_email: '',
-    head_type: 'predefined',
     special_requirements: '',
     guest_name: '',
     guest_contact: '',
   });
+
+  // The department head this request will be sent to (staff only)
+  const needsHead = profile?.role === ROLES.USER;
+  const [myDept, setMyDept] = useState(null);
+  const [deptLoading, setDeptLoading] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    setDeptLoading(true);
+    getMyDepartment(profile?.department_id).then(({ data }) => {
+      if (cancelled) return;
+      setMyDept(data);
+      setDeptLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [profile?.department_id]);
+  const headReady = !needsHead || headIsUsable(myDept?.head);
+  // Staff and heads use their locked department; the Admin and Registrar type an office
+  const lockedDept = DEPARTMENT_ROLES.includes(profile?.role);
 
   useEffect(() => {
     if (profile) {
@@ -59,11 +74,6 @@ const NewRequest = () => {
     if (errors[name]) setErrors((prev) => ({ ...prev, [name]: '' }));
   };
 
-  const handleHeadChange = (headData) => {
-    setFormData((prev) => ({ ...prev, ...headData }));
-    if (errors.head) setErrors((prev) => ({ ...prev, head: '' }));
-  };
-
 
   const handleFileRemove = (index) => {
     setUploadedFiles(prev => prev.filter((_, i) => i !== index));
@@ -72,15 +82,12 @@ const NewRequest = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-      // Check if user is a privilege role (Head, Admin, Registrar skip head approval)
-    const isPrivilegedRole = [ROLES.HEAD, ROLES.ADMIN, ROLES.REGISTRAR].includes(profile?.role);
+    if (needsHead && !headReady) {
+      toast.error(`Your department${myDept ? ` (${myDept.code})` : ''} has no head set up yet. Please contact the transport office.`);
+      return;
+    }
 
     const validationErrors = validateTransportRequest(formData);
-
-    // Remove head validation error for privileged roles (they don't need head approval)
-    if (isPrivilegedRole && validationErrors.head) {
-      delete validationErrors.head;
-    }
 
     if (!pins.pickup) validationErrors.pickup = 'Set the pickup point on the map';
     if (!pins.destination) validationErrors.destination = 'Set the destination on the map';
@@ -104,9 +111,7 @@ const NewRequest = () => {
           (formData.guest_name || formData.guest_contact ? `\n\n[Guest Details]:\nName: ${formData.guest_name}\nContact: ${formData.guest_contact}` : '') +
           (formData.special_requirements ? `\n\n[Special Requirements]:\n${formData.special_requirements}` : ''),
         number_of_persons: parseInt(formData.number_of_persons),
-        head_id: isPrivilegedRole ? null : (formData.head_id || null),
-        custom_head_email: isPrivilegedRole ? null : (formData.custom_head_email || null),
-        head_type: isPrivilegedRole ? null : formData.head_type,
+        // The head is filled in by the database from the requester's department
         current_status: firstStatusFor(profile?.role),
         is_editable: true,
         ...pinsToFields(pins),
@@ -164,7 +169,11 @@ const NewRequest = () => {
                 </div>
                 {/* Main Details */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <Input label="Department" name="department" value={formData.department} onChange={handleChange} placeholder="Your department" error={errors.department} required />
+                  {lockedDept ? (
+                    <Input label="Department" name="department" value={formData.department} placeholder="Not set" disabled leftIcon={Lock} helperText="From your profile" error={errors.department} />
+                  ) : (
+                    <Input label="Department" name="department" value={formData.department} onChange={handleChange} placeholder="Your department or office" error={errors.department} required />
+                  )}
                   <Input label="Designation" name="designation" value={formData.designation} onChange={handleChange} placeholder="Your designation" error={errors.designation} required />
                   <Input label="Date of Visit" type="date" name="date_of_visit" value={formData.date_of_visit} onChange={handleChange} error={errors.date_of_visit} min={new Date().toISOString().split('T')[0]} required leftIcon={Calendar} />
                   <Input label="Time of Visit" type="time" name="time_of_visit" value={formData.time_of_visit} onChange={handleChange} error={errors.time_of_visit} required leftIcon={Clock} />
@@ -203,14 +212,30 @@ const NewRequest = () => {
                 </div>
               </div>
 
-              {/* Head Selection - Only for regular users */}
-              {![ROLES.HEAD, ROLES.ADMIN, ROLES.REGISTRAR].includes(profile?.role) && (
+              {/* Approval: sent automatically to the head of the requester's department */}
+              {needsHead && (
                 <div>
-                  <div className="flex items-center space-x-2 mb-6">
+                  <div className="flex items-center space-x-2 mb-4">
                     <Users className="w-5 h-5 text-purple-600" strokeWidth={1.5} />
-                    <h2 className="text-xl font-semibold text-gray-900">Approval Head</h2>
+                    <h2 className="text-xl font-semibold text-gray-900">Approval</h2>
                   </div>
-                  <HeadSelector value={{ head_id: formData.head_id, custom_head_email: formData.custom_head_email }} onChange={handleHeadChange} error={errors.head} />
+                  {deptLoading ? (
+                    <p className="text-sm text-gray-500">Finding your department head…</p>
+                  ) : headReady ? (
+                    <div className="rounded-xl border border-purple-200 bg-purple-50 p-4">
+                      <p className="text-sm text-gray-700">This request will go to</p>
+                      <p className="text-lg font-semibold text-gray-900">{myDept.head.full_name}</p>
+                      <p className="text-sm text-gray-600">Head of {myDept.code} — {myDept.name}</p>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex items-start gap-3">
+                      <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                      <p className="text-sm text-amber-800">
+                        Your department{myDept ? ` (${myDept.code})` : ''} has no head set up yet, so a request can't be sent.
+                        Please contact the transport office.
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -239,7 +264,7 @@ const NewRequest = () => {
                   type="submit" 
                   variant="primary" 
                   loading={loading} 
-                  disabled={uploading} 
+                  disabled={uploading || (needsHead && (deptLoading || !headReady))} 
                   icon={Send}
                 >
                   {uploading ? 'Uploading Files...' : 'Submit Request'}

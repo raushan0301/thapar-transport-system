@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { UserPlus, Mail, Lock, User, Phone, Building, Briefcase } from 'lucide-react';
+import { getDepartments } from '../../services/departmentService';
 
 const Register = () => {
   const navigate = useNavigate();
@@ -11,12 +12,17 @@ const Register = () => {
     email: '',
     password: '',
     confirmPassword: '',
-    department: '',
+    department_id: '',
     designation: '',
     phone: ''
   });
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
+  const [departments, setDepartments] = useState([]);
+
+  useEffect(() => {
+    getDepartments().then(({ data }) => setDepartments(data));
+  }, []);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -31,7 +37,7 @@ const Register = () => {
     if (!formData.password) newErrors.password = 'Password is required';
     if (formData.password.length < 6) newErrors.password = 'Password must be at least 6 characters';
     if (formData.password !== formData.confirmPassword) newErrors.confirmPassword = 'Passwords do not match';
-    if (!formData.department) newErrors.department = 'Department is required';
+    if (!formData.department_id) newErrors.department_id = 'Choose your department';
     if (!formData.phone) newErrors.phone = 'Phone is required';
     return newErrors;
   };
@@ -56,7 +62,8 @@ const Register = () => {
           email: formData.email,
           password: formData.password,
           full_name: formData.full_name,
-          department: formData.department,
+          department_id: formData.department_id,
+          department: departments.find((d) => d.id === formData.department_id)?.code || '',
           designation: formData.designation,
           phone: formData.phone,
           role: 'user',
@@ -165,15 +172,18 @@ const Register = () => {
                 <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
                   <Building className="w-5 h-5 text-gray-400" />
                 </div>
-                <input
-                  type="text"
-                  name="department"
-                  value={formData.department}
+                <select
+                  name="department_id"
+                  value={formData.department_id}
                   onChange={handleChange}
-                  placeholder="Department"
-                  className={`w-full pl-12 pr-4 py-3 border-2 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all ${errors.department ? 'border-red-300 bg-red-50' : 'border-gray-200 hover:border-gray-300'
-                    }`}
-                />
+                  aria-label="Department"
+                  className={`w-full pl-12 pr-4 py-3 border-2 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all ${errors.department_id ? 'border-red-300 bg-red-50' : 'border-gray-200 hover:border-gray-300'} ${formData.department_id ? 'text-gray-900' : 'text-gray-400'}`}
+                >
+                  <option value="">Select department</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id} title={d.name}>{d.code} — {d.name}</option>
+                  ))}
+                </select>
               </div>
             </div>
             <div className="space-y-2">

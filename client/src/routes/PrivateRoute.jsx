@@ -1,9 +1,11 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { needsDepartment } from '../services/departmentService';
+import ConfirmDepartment from '../components/auth/ConfirmDepartment';
 
 const PrivateRoute = ({ children }) => {
-  const { user, loading } = useAuth();
+  const { user, profile, loading } = useAuth();
 
   if (loading) {
     return (
@@ -30,6 +32,11 @@ const PrivateRoute = ({ children }) => {
 
   if (!user) {
     return <Navigate to="/login" replace />;
+  }
+
+  // Staff and heads confirm their department once before using the app
+  if (needsDepartment(profile)) {
+    return <ConfirmDepartment />;
   }
 
   return children;

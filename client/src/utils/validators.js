@@ -29,14 +29,6 @@ export const validateTransportRequest = (formData) => {
     errors.number_of_persons = 'Number of persons must be at least 1';
   }
 
-  if (!formData.head_id && !formData.custom_head_email) {
-    errors.head = 'Please select a head or enter custom email';
-  }
-
-  if (formData.custom_head_email && !isValidEmail(formData.custom_head_email)) {
-    errors.custom_head_email = 'Invalid email format';
-  }
-
   return errors;
 };
 
@@ -118,9 +110,4 @@ export const validateRateSettings = (formData) => {
   }
 
   return errors;
-};
-
-const isValidEmail = (email) => {
-  const regex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  return regex.test(email);
 };

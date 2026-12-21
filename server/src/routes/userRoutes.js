@@ -12,6 +12,7 @@ router.post('/', optionalAuth, async (req, res) => {
         full_name,
         role,
         department,
+        department_id,
         designation,
         phone
     } = req.body;
@@ -27,6 +28,20 @@ router.post('/', optionalAuth, async (req, res) => {
 
     if (!supabaseAdmin) {
         return res.status(500).json({ success: false, message: 'Admin client not configured' });
+    }
+
+    // Staff and heads belong to a department from the list. Someone signing up must
+    // choose one; the Admin may leave it for the person to choose at first login.
+    const isAdminCaller = req.profile?.role === 'admin';
+    if (department_id) {
+        const { data: dept } = await supabaseAdmin
+            .from('departments').select('id, code, is_active').eq('id', department_id).maybeSingle();
+        if (!dept || !dept.is_active) {
+            return res.status(400).json({ success: false, message: 'Please choose a department from the list' });
+        }
+        department = dept.code;
+    } else if (!isAdminCaller && ['user', 'head'].includes(role)) {
+        return res.status(400).json({ success: false, message: 'Please choose your department' });
     }
 
     try {
@@ -105,6 +120,7 @@ router.post('/', optionalAuth, async (req, res) => {
                 full_name,
                 role,
                 department,
+                ...(department_id ? { department_id } : {}),
                 designation,
                 phone,
                 updated_at: new Date().toISOString()

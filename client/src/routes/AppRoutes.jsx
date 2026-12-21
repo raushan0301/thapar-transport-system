@@ -45,6 +45,7 @@ const UserManagement = lazyPage(() => import('../pages/admin/UserManagement'));
 const RateSettings = lazyPage(() => import('../pages/admin/RateSettings'));
 const ExportData = lazyPage(() => import('../pages/admin/ExportData'));
 const AuditLogs = lazyPage(() => import('../pages/admin/AuditLogs'));
+const Departments = lazyPage(() => import('../pages/admin/Departments'));
 
 // Driver Pages
 const DriverDashboard = lazyPage(() => import('../pages/driver/DriverDashboard'));
@@ -309,7 +310,17 @@ const AppRoutes = () => {
           </PrivateRoute>
         }
       />
-      <Route path="/admin/heads" element={<Navigate to="/admin/users" replace />} />
+      <Route path="/admin/heads" element={<Navigate to="/admin/departments" replace />} />
+      <Route
+        path="/admin/departments"
+        element={
+          <PrivateRoute>
+            <RoleRoute allowedRoles={[ROLES.ADMIN]}>
+              <Departments />
+            </RoleRoute>
+          </PrivateRoute>
+        }
+      />
       <Route
         path="/admin/users"
         element={

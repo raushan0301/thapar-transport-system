@@ -23,9 +23,11 @@ import {
   CreditCard,
   Truck,
   CheckCircle,
-  Clock
+  Clock,
+  Lock
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { DEPARTMENT_ROLES } from '../../services/departmentService';
 
 const ROLES = [
   { value: 'user', label: 'User', color: 'blue', icon: Users },
@@ -42,6 +44,7 @@ const UserManagement = () => {
   const { user: currentUser } = useAuth();
   const [drivers, setDrivers] = useState([]);
   const [vehicles, setVehicles] = useState([]);
+  const [departments, setDepartments] = useState([]);
   const [roleCounts, setRoleCounts] = useState({});
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -53,6 +56,7 @@ const UserManagement = () => {
   const [editData, setEditData] = useState({ 
     full_name: '', 
     department: '', 
+    department_id: '',
     designation: '', 
     phone: '',
     // Driver fields
@@ -141,13 +145,15 @@ const UserManagement = () => {
   const fetchAllData = async () => {
     try {
       setLoading(true);
-      const [{ data: driverData }, { data: vehicleData }] = await Promise.all([
+      const [{ data: driverData }, { data: vehicleData }, { data: departmentData }] = await Promise.all([
         supabase.from('drivers').select(`*, vehicle:vehicles(id, vehicle_number, vehicle_type)`),
         supabase.from('vehicles').select('id, vehicle_number, vehicle_type').order('vehicle_number', { ascending: true }),
+        supabase.from('departments').select('id, code, name, is_active').order('code', { ascending: true }),
         fetchRoleCounts(),
       ]);
       setDrivers(driverData || []);
       setVehicles(vehicleData || []);
+      setDepartments(departmentData || []);
     } catch (err) {
       toast.error('Failed to load data');
     } finally {
@@ -220,6 +226,7 @@ const UserManagement = () => {
     setEditData({ 
       full_name: u.full_name || '', 
       department: u.department || '', 
+      department_id: u.department_id || '',
       designation: u.designation || '', 
       phone: u.phone || '',
       license_number: driverRecord?.license_number || '',
@@ -234,15 +241,25 @@ const UserManagement = () => {
     e.preventDefault();
     setSaving(true);
     try {
+      const update = {
+        full_name: editData.full_name,
+        designation: editData.designation,
+        phone: editData.phone,
+        updated_at: new Date().toISOString()
+      };
+      if (DEPARTMENT_ROLES.includes(editingUser.role)) {
+        // A department the Admin sets is locked; clearing it asks the person to choose again
+        update.department_id = editData.department_id || null;
+        if (!editData.department_id) update.department = null;
+        update.department_locked_at = editData.department_id
+          ? (editingUser.department_locked_at || new Date().toISOString())
+          : null;
+      } else {
+        update.department = editData.department;
+      }
       const { error } = await supabase
         .from('users')
-        .update({
-          full_name: editData.full_name,
-          department: editData.department,
-          designation: editData.designation,
-          phone: editData.phone,
-          updated_at: new Date().toISOString()
-        })
+        .update(update)
         .eq('id', editingUser.id);
       if (error) throw error;
 
@@ -376,7 +393,12 @@ const UserManagement = () => {
                               </div>
                            ) : (
                               <div className="space-y-1">
-                                 <p className="text-sm text-gray-900">{u.department || '—'}</p>
+                                 <p className="text-sm text-gray-900 flex items-center gap-1">
+                                   {u.department || '—'}
+                                   {DEPARTMENT_ROLES.includes(u.role) && (u.department_locked_at
+                                     ? <Lock className="w-3 h-3 text-gray-400" aria-label="Department locked" />
+                                     : <span className="text-[10px] font-semibold text-amber-600">not confirmed</span>)}
+                                 </p>
                                  <p className="text-[10px] text-gray-400 uppercase tracking-wider">{u.designation || '—'}</p>
                               </div>
                            )}
@@ -428,7 +450,24 @@ const UserManagement = () => {
         <form onSubmit={handleSaveEdit} className="space-y-4">
           <Input label="Full Name" value={editData.full_name} onChange={(e) => setEditData(p => ({ ...p, full_name: e.target.value }))} required />
           <div className="grid grid-cols-2 gap-3">
-            <Input label="Department" value={editData.department} onChange={(e) => setEditData(p => ({ ...p, department: e.target.value }))} />
+            {DEPARTMENT_ROLES.includes(editingUser?.role) ? (
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Department</label>
+                <select
+                  value={editData.department_id}
+                  onChange={(e) => setEditData(p => ({ ...p, department_id: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                >
+                  <option value="">Let them choose at next login</option>
+                  {departments.filter(d => d.is_active || d.id === editData.department_id).map(d => (
+                    <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-gray-500 mt-1">Locked once set. Only you can change it.</p>
+              </div>
+            ) : (
+              <Input label="Department" value={editData.department} onChange={(e) => setEditData(p => ({ ...p, department: e.target.value }))} />
+            )}
             <Input label="Designation" value={editData.designation} onChange={(e) => setEditData(p => ({ ...p, designation: e.target.value }))} />
           </div>
           <Input label="Phone" value={editData.phone} onChange={(e) => setEditData(p => ({ ...p, phone: e.target.value }))} />

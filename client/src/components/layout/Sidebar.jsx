@@ -15,7 +15,8 @@ import {
   UserCheck,
   Truck,
   Info,
-  Smartphone
+  Smartphone,
+  Building
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ROLES } from '../../utils/constants';
@@ -129,6 +130,7 @@ const Sidebar = ({ isOpen, onClose }) => {
         { name: 'Travel Completion', path: '/admin/travel-completion', icon: XCircle, badge: counts.travelCompletion },
         { name: 'Vehicle Management', path: '/admin/vehicles', icon: Car },
         { name: 'User Management', path: '/admin/users', icon: Users },
+        { name: 'Departments', path: '/admin/departments', icon: Building },
         { name: 'Rate Settings', path: '/admin/rates', icon: Settings },
         { name: 'Export Data', path: '/admin/export', icon: FileSpreadsheet },
         { name: 'Audit Logs', path: '/admin/audit', icon: Shield },

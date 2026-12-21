@@ -5,6 +5,7 @@ import Input from '../../components/common/Input';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { User, Save, Mail, Phone, Building, Camera } from 'lucide-react';
+import { DEPARTMENT_ROLES } from '../../services/departmentService';
 import toast from 'react-hot-toast';
 
 const Profile = () => {
@@ -52,7 +53,6 @@ const Profile = () => {
         .update({
           full_name: formData.full_name,
           phone: formData.phone,
-          department: formData.department,
           designation: formData.designation,
           updated_at: new Date().toISOString(),
         })
@@ -159,7 +159,11 @@ const Profile = () => {
                 value={formData.department}
                 onChange={handleChange}
                 leftIcon={Building}
-                placeholder="Enter your department"
+                placeholder="Not set"
+                disabled
+                helperText={DEPARTMENT_ROLES.includes(profile?.role)
+                  ? 'Your department is locked. Only the Admin can change it.'
+                  : 'Set by the Admin'}
               />
 
               <Input
