@@ -37,7 +37,7 @@ const TravelCompletion = () => {
       const { data, error } = await supabase
         .from('transport_requests')
         .select('*, user:users!transport_requests_user_id_fkey(full_name, email)')
-        .in('current_status', ['vehicle_assigned', 'travel_completed', 'trip_disputed'])
+        .in('current_status', ['vehicle_assigned', 'in_progress', 'travel_completed', 'trip_disputed'])
         .order('date_of_visit', { ascending: true });
 
       if (error) throw error;
@@ -68,14 +68,11 @@ const TravelCompletion = () => {
 
   const [requestAttachments, setRequestAttachments] = useState([]);
 
-  // 'finish': the trip is still on the road (e.g. the driver has no app account),
-  //           so the admin records the meter readings and it goes to the requester.
-  // 'resolve': the requester reported a problem; the admin fixes it and completes the trip.
-  const [mode, setMode] = useState('finish');
+  // The form only opens for trips whose requester reported a problem
+  const mode = 'resolve';
 
   const handleCompleteClick = async (request) => {
     const resolving = request.current_status === 'trip_disputed';
-    setMode(resolving ? 'resolve' : 'finish');
     setSelectedRequest(request);
     let rate = request.rate_per_km || '';
     if (resolving && !rate) {
@@ -145,44 +142,6 @@ const TravelCompletion = () => {
     }
 
     return true;
-  };
-
-  // Record the end of a trip whose driver couldn't, then ask the requester to confirm it.
-  // The vehicle and driver stay booked until the requester confirms.
-  const handleRecordTripEnd = async () => {
-    if (!validateForm()) return;
-    setCompleting(true);
-    try {
-      const { error } = await supabase
-        .from('transport_requests')
-        .update({
-          opening_meter: parseInt(formData.opening_meter),
-          closing_meter: parseInt(formData.closing_meter),
-          total_distance: calculateDistance(),
-          trip_type: formData.trip_type,
-          current_status: 'travel_completed',
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', selectedRequest.id)
-        .eq('current_status', 'vehicle_assigned');
-      if (error) throw error;
-
-      await createNotification({
-        user_id: selectedRequest.user_id,
-        title: 'Please Confirm Your Trip',
-        message: `Your trip to ${selectedRequest.place_of_visit} (${selectedRequest.request_number}) has been completed. Please review the details and confirm it.`,
-        type: 'info',
-        related_request_id: selectedRequest.id
-      });
-
-      toast.success('Trip end recorded. Sent to the requester to confirm.');
-      setShowModal(false);
-      fetchRequests();
-    } catch (err) {
-      toast.error(`Failed to record the trip: ${err.message}`);
-    } finally {
-      setCompleting(false);
-    }
   };
 
   const handleCompleteTrip = async () => {
@@ -328,7 +287,7 @@ const TravelCompletion = () => {
             <CheckCircle2 className="w-8 h-8 text-blue-600" strokeWidth={1.5} />
             <h1 className="text-4xl font-bold text-gray-900">Travel Completion</h1>
           </div>
-          <p className="text-gray-600">Trips on the road and finished trips. The requester confirms each trip, which makes the vehicle and driver available again.</p>
+          <p className="text-gray-600">Trips waiting to start, on the road and finished. The driver runs each trip in the app; the requester confirms it, which makes the vehicle and driver available again.</p>
         </div>
 
         <div className="bg-white rounded-xl p-4 mb-6 shadow-sm border border-gray-200" style={{ animation: 'slideUp 0.6s ease-out', animationDelay: '100ms', opacity: 0, animationFillMode: 'forwards' }}>
@@ -374,9 +333,13 @@ const TravelCompletion = () => {
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 border border-red-200" title={req.completion_issue || ''}>
                           Problem Reported
                         </span>
+                      ) : req.current_status === 'in_progress' ? (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                          On Trip
+                        </span>
                       ) : (
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 border border-blue-200">
-                          In Progress
+                          Waiting to Start
                         </span>
                       )}
                     </td>
@@ -386,7 +349,7 @@ const TravelCompletion = () => {
                       ) : req.current_status === 'trip_disputed' ? (
                         <Button variant="danger" size="sm" onClick={() => handleCompleteClick(req)}>Resolve &amp; Complete</Button>
                       ) : (
-                        <Button variant="primary" size="sm" onClick={() => handleCompleteClick(req)}>Record Trip End</Button>
+                        <span className="text-xs text-gray-500">The driver runs it in the app</span>
                       )}
                     </td>
                   </tr>
@@ -409,9 +372,6 @@ const TravelCompletion = () => {
                 </button>
               </div>
               <p className="text-gray-600 mt-2">Request: {selectedRequest.request_number}</p>
-              {mode === 'finish' && (
-                <p className="text-sm text-gray-500 mt-1">The requester will be asked to confirm the trip. The vehicle and driver stay booked until they do.</p>
-              )}
             </div>
 
             <div className="p-6 space-y-6">
@@ -599,7 +559,7 @@ const TravelCompletion = () => {
                 Cancel
               </button>
               <button
-                onClick={mode === 'resolve' ? handleCompleteTrip : handleRecordTripEnd}
+                onClick={handleCompleteTrip}
                 disabled={completing}
                 className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors flex items-center space-x-2"
               >

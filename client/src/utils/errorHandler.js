@@ -114,6 +114,7 @@ export const getStatusLabel = (status) => {
         pending_registrar: 'Pending Registrar Approval',
         approved_awaiting_vehicle: 'Approved - Awaiting Vehicle',
         vehicle_assigned: 'Vehicle Assigned',
+        in_progress: 'Trip Started',
         travel_completed: 'Awaiting Requester Confirmation',
         trip_disputed: 'Problem Reported',
         closed: 'Closed',

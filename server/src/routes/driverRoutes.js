@@ -1,17 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const { supabaseAdmin, supabase } = require('../config/database');
-const { appendDriverLog } = require('../utils/driverLog');
-const logger = require('../utils/logger');
 
 const TRIP_FIELDS = '*, user:users!transport_requests_user_id_fkey(full_name, email, phone, department, designation)';
 
 const { notifyTripFinished } = require('../utils/tripCompletion');
-
-const toNumber = (value) => {
-    const number = parseFloat(value);
-    return Number.isFinite(number) ? number : null;
-};
+const { upload } = require('../controllers/uploadController');
+const { uploadFile } = require('../services/cloudinaryService');
 
 /**
  * GET /api/v1/driver/trips?user_id=xxx
@@ -81,8 +76,9 @@ router.get('/trips', async (req, res) => {
         ].forEach(trip => tripMap.set(trip.id, trip));
 
         const allTrips = Array.from(tripMap.values()).sort((a, b) => {
-            if (a.current_status === 'vehicle_assigned' && b.current_status !== 'vehicle_assigned') return -1;
-            if (a.current_status !== 'vehicle_assigned' && b.current_status === 'vehicle_assigned') return 1;
+            const active = (t) => ['in_progress', 'vehicle_assigned'].includes(t.current_status);
+            if (active(a) && !active(b)) return -1;
+            if (!active(a) && active(b)) return 1;
             return new Date(b.date_of_visit || b.submitted_at) - new Date(a.date_of_visit || a.submitted_at);
         });
 
@@ -103,94 +99,234 @@ router.get('/trips', async (req, res) => {
     }
 });
 
+// ─── Running a trip ────────────────────────────────────────────────────────
+//   vehicle_assigned --OTP + opening meter + photo--> in_progress
+//   in_progress      --fuel / parking / toll / other charges, each with a receipt-->
+//   in_progress      --closing meter + photo--> travel_completed (requester confirms)
+
+const OTP_TRIES = 5;
+const OTP_LOCK_MINUTES = 15;
+
+const fail = (res, status, message) => res.status(status).json({ success: false, message });
+
+// The trip, if the caller is the driver assigned to it and it is in one of `statuses`
+const loadMyTrip = async (req, res, requestId, statuses) => {
+    if (!requestId) { fail(res, 400, 'request_id required'); return null; }
+    const db = supabaseAdmin;
+    const [{ data: trip }, { data: me }] = await Promise.all([
+        db.from('transport_requests').select('*').eq('id', requestId).maybeSingle(),
+        db.from('drivers').select('id').eq('user_id', req.user.id).maybeSingle(),
+    ]);
+    if (!trip) { fail(res, 404, 'Trip not found'); return null; }
+    if (!me || trip.driver_id !== me.id) { fail(res, 403, 'This trip is not assigned to you'); return null; }
+    if (!statuses.includes(trip.current_status)) {
+        const message = {
+            vehicle_assigned: 'Start the trip with the OTP first',
+            in_progress: 'This trip has already started',
+        }[trip.current_status] || 'This trip has already been finished';
+        fail(res, 409, message);
+        return null;
+    }
+    return trip;
+};
+
+// Checks the requester's OTP for a trip, locking it for a while after too many wrong tries
+const checkOtp = async (res, trip, otp) => {
+    const db = supabaseAdmin;
+    const { data: row } = await db.from('trip_otps').select('*').eq('request_id', trip.id).maybeSingle();
+    if (!row) { fail(res, 409, 'This trip has no OTP. Ask the Transport Office.'); return false; }
+    if (row.locked_until && new Date(row.locked_until) > new Date()) {
+        const mins = Math.ceil((new Date(row.locked_until) - new Date()) / 60000);
+        fail(res, 429, `Too many wrong OTPs. Try again in ${mins} minute${mins === 1 ? '' : 's'}.`);
+        return false;
+    }
+    if (String(otp || '').trim() === row.otp) {
+        if (row.failed_attempts) await db.from('trip_otps').update({ failed_attempts: 0, locked_until: null }).eq('request_id', trip.id);
+        return true;
+    }
+    const tries = row.failed_attempts + 1;
+    const locked = tries >= OTP_TRIES;
+    await db.from('trip_otps').update({
+        failed_attempts: locked ? 0 : tries,
+        locked_until: locked ? new Date(Date.now() + OTP_LOCK_MINUTES * 60000).toISOString() : null,
+    }).eq('request_id', trip.id);
+    fail(res, 400, locked
+        ? `Wrong OTP. Too many tries, so it is locked for ${OTP_LOCK_MINUTES} minutes.`
+        : `Wrong OTP. ${OTP_TRIES - tries} tr${OTP_TRIES - tries === 1 ? 'y' : 'ies'} left.`);
+    return false;
+};
+
+const readNumber = (value) => {
+    const n = parseFloat(value);
+    return Number.isFinite(n) ? n : null;
+};
+
+const requirePhoto = (res, file, what) => {
+    if (!file) { fail(res, 400, `Please upload a photo of the ${what}`); return false; }
+    if (!file.mimetype.startsWith('image/')) { fail(res, 400, `The ${what} must be a photo (JPG or PNG)`); return false; }
+    return true;
+};
+
+const tellRequester = (trip, title, message) => supabaseAdmin.from('notifications').insert([{
+    user_id: trip.user_id, title, message, type: 'info', related_request_id: trip.id,
+}]);
+
 /**
- * POST /api/v1/driver/complete-trip
- * Marks a trip as travel_completed (driver side completion)
+ * POST /api/v1/driver/verify-otp  { request_id, otp }
+ * Checks the OTP before the driver fills in the opening meter. Changes nothing.
  */
-router.post('/complete-trip', async (req, res) => {
+router.post('/verify-otp', async (req, res) => {
     try {
-        const { 
-            request_id, 
-            opening_meter,
-            closing_meter,
-            fuel_consumed,
-            tolls_parking,
-            remarks,
-            trip_type,
-            total_distance
-        } = req.body;
-
-        if (!request_id) {
-            return res.status(400).json({ success: false, message: 'request_id required' });
-        }
-
-        const db = supabaseAdmin || supabase;
-
-        // 1. Fetch current trip to preserve existing purpose/logs
-        const { data: trip } = await db.from('transport_requests').select('*').eq('id', request_id).maybeSingle();
-        if (!trip) return res.status(404).json({ success: false, message: 'Trip not found' });
-
-        // Only the driver assigned to this trip (or a manager) may complete it.
-        const isManager = ['admin', 'registrar'].includes(req.profile?.role);
-        if (!isManager) {
-            const { data: callerDriver } = await db.from('drivers')
-                .select('id')
-                .eq('user_id', req.user.id)
-                .maybeSingle();
-
-            if (!callerDriver || trip.driver_id !== callerDriver.id) {
-                return res.status(403).json({ success: false, message: 'Unauthorized to complete this trip' });
-            }
-        }
-
-        if (trip.current_status !== 'vehicle_assigned') {
-            return res.status(409).json({ success: false, message: 'This trip has already been finished' });
-        }
-
-        // 2. Update trip status and meter readings
-        const updateObj = {
-            current_status: 'travel_completed',
-            updated_at: new Date().toISOString(),
-            trip_type: trip_type || trip.trip_type
-        };
-        if (opening_meter) updateObj.opening_meter = parseInt(opening_meter);
-        if (closing_meter) updateObj.closing_meter = parseInt(closing_meter);
-        if (total_distance) updateObj.total_distance = Math.round(parseFloat(total_distance));
-
-        const driverLog = {
-            fuel_consumed: toNumber(fuel_consumed),
-            tolls_parking: toNumber(tolls_parking),
-            driver_remarks: remarks?.trim() || null
-        };
-        const saveTrip = (fields) => db.from('transport_requests').update(fields).eq('id', request_id).select('*');
-
-        // 3. Save the driver's log in its own columns
-        let { data: updatedData, error } = await saveTrip({ ...updateObj, ...driverLog });
-
-        // PGRST204 / 42703: add_driver_log_fields.sql hasn't been run on this database yet
-        if (error && ['PGRST204', '42703'].includes(error.code)) {
-            logger.warn('Driver log columns are missing, saving the log with the purpose. Run add_driver_log_fields.sql.');
-            const hasLog = Object.values(driverLog).some(value => value !== null);
-            ({ data: updatedData, error } = await saveTrip({
-                ...updateObj,
-                ...(hasLog && { purpose: appendDriverLog(trip.purpose, driverLog) })
-            }));
-        }
-        if (error) throw error;
-
-        let tripResult = updatedData?.[0] || trip;
-
-        // 4. The driver and vehicle stay busy until the requester confirms the trip.
-        //    Ask the requester to review it.
-        await notifyTripFinished(db, tripResult);
-
-        res.json({ 
-            success: true, 
-            message: 'Trip details logged successfully. Sent to the requester to confirm.',
-            trip: tripResult
-        });
+        const trip = await loadMyTrip(req, res, req.body?.request_id, ['vehicle_assigned']);
+        if (!trip) return;
+        if (!(await checkOtp(res, trip, req.body?.otp))) return;
+        res.json({ success: true, message: 'OTP verified' });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+/**
+ * POST /api/v1/driver/start-trip  multipart: request_id, otp, opening_meter, photo
+ */
+router.post('/start-trip', upload.single('photo'), async (req, res) => {
+    try {
+        const { request_id, otp } = req.body;
+        const trip = await loadMyTrip(req, res, request_id, ['vehicle_assigned']);
+        if (!trip) return;
+        if (!(await checkOtp(res, trip, otp))) return;
+
+        const opening = readNumber(req.body.opening_meter);
+        if (opening === null || opening < 0) return fail(res, 400, 'Please enter the opening meter reading');
+        if (!requirePhoto(res, req.file, 'opening meter')) return;
+
+        const photo = await uploadFile(req.file, 'trip-meters');
+        const now = new Date().toISOString();
+        const { data, error } = await supabaseAdmin.from('transport_requests')
+            .update({
+                current_status: 'in_progress',
+                opening_meter: Math.round(opening),
+                opening_meter_photo: photo.url,
+                trip_started_at: now,
+                updated_at: now,
+            })
+            .eq('id', trip.id)
+            .eq('current_status', 'vehicle_assigned')
+            .select('*')
+            .maybeSingle();
+        if (error) throw error;
+        if (!data) return fail(res, 409, 'This trip has already started');
+
+        await tellRequester(data, 'Your Trip Has Started',
+            `Your driver has started the trip to ${data.place_of_visit} (${data.request_number}).`);
+        res.json({ success: true, message: 'Trip started', trip: data });
+    } catch (err) {
+        res.status(err.statusCode || 500).json({ success: false, message: err.message });
+    }
+});
+
+/**
+ * POST /api/v1/driver/trip-expense
+ * multipart: request_id, kind (fuel|parking|toll|other), receipt,
+ *   fuel: litres, rate_per_litre (amount = litres x rate)
+ *   others: amount, note (note required for "other")
+ */
+router.post('/trip-expense', upload.single('receipt'), async (req, res) => {
+    try {
+        const { request_id, kind } = req.body;
+        const trip = await loadMyTrip(req, res, request_id, ['in_progress']);
+        if (!trip) return;
+        if (!['fuel', 'parking', 'toll', 'other'].includes(kind)) return fail(res, 400, 'Choose fuel, parking, toll or other');
+
+        const note = String(req.body.note || '').trim().slice(0, 500) || null;
+        const row = { request_id: trip.id, kind, note, created_by: req.user.id };
+        if (kind === 'fuel') {
+            const litres = readNumber(req.body.litres);
+            const rate = readNumber(req.body.rate_per_litre);
+            if (!litres || litres <= 0) return fail(res, 400, 'Please enter the litres of fuel');
+            if (!rate || rate <= 0) return fail(res, 400, 'Please enter the fuel rate per litre');
+            Object.assign(row, { litres, rate_per_litre: rate, amount: Math.round(litres * rate * 100) / 100 });
+        } else {
+            const amount = readNumber(req.body.amount);
+            if (!amount || amount <= 0) return fail(res, 400, 'Please enter the amount paid');
+            if (kind === 'other' && !note) return fail(res, 400, 'Please say what the charge was for');
+            row.amount = Math.round(amount * 100) / 100;
+        }
+        if (!req.file) return fail(res, 400, kind === 'fuel' ? 'Please upload the fuel receipt or a photo of the fuel meter' : 'Please upload the receipt');
+
+        const receipt = await uploadFile(req.file, 'trip-receipts');
+        row.receipt_url = receipt.url;
+        const { data, error } = await supabaseAdmin.from('trip_expenses').insert([row]).select('*').single();
+        if (error) throw error;
+        res.json({ success: true, message: 'Saved', expense: data });
+    } catch (err) {
+        res.status(err.statusCode || 500).json({ success: false, message: err.message });
+    }
+});
+
+/**
+ * DELETE /api/v1/driver/trip-expense/:id  (while the trip is running)
+ */
+router.delete('/trip-expense/:id', async (req, res) => {
+    try {
+        const { data: expense } = await supabaseAdmin.from('trip_expenses').select('id, request_id').eq('id', req.params.id).maybeSingle();
+        if (!expense) return fail(res, 404, 'Entry not found');
+        const trip = await loadMyTrip(req, res, expense.request_id, ['in_progress']);
+        if (!trip) return;
+        const { error } = await supabaseAdmin.from('trip_expenses').delete().eq('id', expense.id);
+        if (error) throw error;
+        res.json({ success: true, message: 'Removed' });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+/**
+ * POST /api/v1/driver/complete-trip  multipart: request_id, closing_meter, photo, remarks, trip_type
+ * Ends a started trip; the requester then confirms it.
+ */
+router.post('/complete-trip', upload.single('photo'), async (req, res) => {
+    try {
+        const { request_id, remarks, trip_type } = req.body;
+        const trip = await loadMyTrip(req, res, request_id, ['in_progress']);
+        if (!trip) return;
+
+        const closing = readNumber(req.body.closing_meter);
+        if (closing === null) return fail(res, 400, 'Please enter the closing meter reading');
+        if (closing <= Number(trip.opening_meter)) return fail(res, 400, `Closing reading must be more than the opening reading (${trip.opening_meter})`);
+        if (!requirePhoto(res, req.file, 'closing meter')) return;
+
+        // Fuel and charges come from the entries made during the trip
+        const { data: expenses } = await supabaseAdmin.from('trip_expenses').select('kind, litres, amount').eq('request_id', trip.id);
+        const sum = (rows, key) => rows.reduce((total, row) => total + (Number(row[key]) || 0), 0);
+        const fuel = (expenses || []).filter((e) => e.kind === 'fuel');
+        const charges = (expenses || []).filter((e) => e.kind !== 'fuel');
+
+        const photo = await uploadFile(req.file, 'trip-meters');
+        const { data, error } = await supabaseAdmin.from('transport_requests')
+            .update({
+                current_status: 'travel_completed',
+                closing_meter: Math.round(closing),
+                closing_meter_photo: photo.url,
+                total_distance: Math.round(closing - Number(trip.opening_meter)),
+                trip_type: ['official', 'private'].includes(trip_type) ? trip_type : trip.trip_type,
+                fuel_consumed: fuel.length ? Math.round(sum(fuel, 'litres') * 100) / 100 : null,
+                tolls_parking: charges.length ? Math.round(sum(charges, 'amount') * 100) / 100 : null,
+                driver_remarks: String(remarks || '').trim().slice(0, 1000) || null,
+                updated_at: new Date().toISOString(),
+            })
+            .eq('id', trip.id)
+            .eq('current_status', 'in_progress')
+            .select('*')
+            .maybeSingle();
+        if (error) throw error;
+        if (!data) return fail(res, 409, 'This trip has already been finished');
+
+        // The driver and vehicle stay busy until the requester confirms the trip
+        await notifyTripFinished(supabaseAdmin, data);
+        res.json({ success: true, message: 'Trip finished. Sent to the requester to confirm.', trip: data });
+    } catch (err) {
+        res.status(err.statusCode || 500).json({ success: false, message: err.message });
     }
 });
 

@@ -23,8 +23,6 @@ const VehicleAssignment = () => {
   const [selectedVehicle, setSelectedVehicle] = useState('');
   const [drivers, setDrivers] = useState([]);
   const [selectedDriver, setSelectedDriver] = useState('');
-  const [driverName, setDriverName] = useState('');
-  const [driverPhone, setDriverPhone] = useState('');
   const [assigning, setAssigning] = useState(false);
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -168,21 +166,30 @@ const VehicleAssignment = () => {
       let finalDriverName = '';
       let finalDriverPhone = '';
 
-      if (selectedDriver) {
-        const d = drivers.find(d => d.id === selectedDriver);
-        if (d) {
-            finalDriverId = d.id;
-            finalDriverName = d.full_name;
-            finalDriverPhone = d.phone;
-        }
-      } else {
-        finalDriverName = driverName;
-        finalDriverPhone = driverPhone;
-      }
-
-      if (!finalDriverName) {
-          toast.error('Please select or enter a driver');
+      // Every trip needs a driver with an app account: they start it with the requester's OTP
+      const d = drivers.find(drv => drv.id === selectedDriver);
+      if (!d) {
+          toast.error('Please select a driver');
           return;
+      }
+      finalDriverId = d.id;
+      finalDriverName = d.full_name;
+      finalDriverPhone = d.phone;
+
+      if (!d.user_id) {
+          // Try to find the driver's account by phone or name and link it
+          const { data: userData } = await supabase
+            .from('users')
+            .select('id')
+            .eq('role', 'driver')
+            .or(`phone.eq.${finalDriverPhone},full_name.ilike.${finalDriverName}`)
+            .maybeSingle();
+          if (!userData) {
+              toast.error(`${finalDriverName} has no app account yet. Create a driver account for them in User Management first.`);
+              return;
+          }
+          await supabase.from('drivers').update({ user_id: userData.id }).eq('id', finalDriverId);
+          d.user_id = userData.id;
       }
 
       // Update request with vehicle and driver details
@@ -201,24 +208,6 @@ const VehicleAssignment = () => {
         .eq('id', selectedRequest.id);
 
       if (updateError) throw updateError;
-
-      // Auto-link driver record to user_id if missing
-      if (finalDriverId) {
-          const d = drivers.find(drv => drv.id === finalDriverId);
-          if (d && !d.user_id) {
-              // Try to find the user account for this driver
-              const { data: userData } = await supabase
-                .from('users')
-                .select('id')
-                .eq('role', 'driver')
-                .or(`phone.eq.${finalDriverPhone},full_name.ilike.${finalDriverName}`)
-                .maybeSingle();
-              
-              if (userData) {
-                  await supabase.from('drivers').update({ user_id: userData.id }).eq('id', finalDriverId);
-              }
-          }
-      }
 
       // Create approval record for vehicle assignment
       const { error: approvalError } = await supabase
@@ -263,7 +252,7 @@ const VehicleAssignment = () => {
       await createNotification({
           user_id: selectedRequest.user_id,
           title: 'Vehicle Assigned',
-          message: `A vehicle (${vehicles.find(v => v.id === selectedVehicle)?.vehicle_number}) has been assigned to your request. Driver: ${finalDriverName} (${finalDriverPhone})`,
+          message: `A vehicle (${vehicles.find(v => v.id === selectedVehicle)?.vehicle_number}) has been assigned to your request. Driver: ${finalDriverName} (${finalDriverPhone}). Your trip OTP is on the request page: give it to the driver when the trip starts.`,
           type: 'info',
           related_request_id: selectedRequest.id
       });
@@ -440,63 +429,25 @@ const VehicleAssignment = () => {
                 </label>
                 
                 {drivers.length > 0 ? (
-                  <div className="space-y-4">
+                  <>
                     <select
                       value={selectedDriver}
-                      onChange={(e) => {
-                        setSelectedDriver(e.target.value);
-                        if (e.target.value === 'manual') {
-                            setDriverName('');
-                            setDriverPhone('');
-                        }
-                      }}
+                      onChange={(e) => setSelectedDriver(e.target.value)}
                       className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
                     >
-                      <option value="">-- Select a registered driver --</option>
+                      <option value="">-- Select a driver --</option>
                       {drivers.map((driver) => (
                         <option key={driver.id} value={driver.id}>
-                          {driver.full_name} ({driver.phone})
+                          {driver.full_name} ({driver.phone}){driver.user_id ? '' : ' · no app account yet'}
                         </option>
                       ))}
-                      <option value="manual">+ Enter manual driver details</option>
                     </select>
-
-                    {(selectedDriver === 'manual' || !selectedDriver) && (
-                      <div className="grid grid-cols-2 gap-4 animate-slideDown">
-                        <input
-                          type="text"
-                          placeholder="Driver Name"
-                          value={driverName}
-                          onChange={(e) => setDriverName(e.target.value)}
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Phone Number"
-                          value={driverPhone}
-                          onChange={(e) => setDriverPhone(e.target.value)}
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-                        />
-                      </div>
-                    )}
-                  </div>
+                    <p className="text-xs text-gray-500 mt-2">The driver starts the trip in the app with the requester's OTP.</p>
+                  </>
                 ) : (
-                  <div className="grid grid-cols-2 gap-4">
-                    <input
-                      type="text"
-                      placeholder="Driver Name"
-                      value={driverName}
-                      onChange={(e) => setDriverName(e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Phone Number"
-                      value={driverPhone}
-                      onChange={(e) => setDriverPhone(e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-                    />
-                  </div>
+                  <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                    No drivers are free right now. Add drivers, each with an app account, in User Management.
+                  </p>
                 )}
               </div>
             </div>
@@ -511,7 +462,7 @@ const VehicleAssignment = () => {
               </button>
               <button
                 onClick={handleAssignVehicle}
-                disabled={assigning || !selectedVehicle || (!selectedDriver && !driverName) || (selectedDriver === 'manual' && !driverName)}
+                disabled={assigning || !selectedVehicle || !selectedDriver}
                 className="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors flex items-center space-x-2"
               >
                 {assigning ? (

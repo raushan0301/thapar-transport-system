@@ -95,6 +95,7 @@ export const getStatusColor = (status) => {
     pending_registrar: 'bg-indigo-100 text-indigo-800',
     approved_awaiting_vehicle: 'bg-green-100 text-green-800',
     vehicle_assigned: 'bg-teal-100 text-teal-800',
+    in_progress: 'bg-indigo-100 text-indigo-800',
     travel_completed: 'bg-amber-100 text-amber-800',
     trip_disputed: 'bg-red-100 text-red-800',
     closed: 'bg-gray-400 text-white',

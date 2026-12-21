@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Loader from '../../components/common/Loader';
-import { supabase } from '../../services/supabase';
 import { useAuth } from '../../context/AuthContext';
 import {
   Truck, MapPin, User, Phone, Calendar,
@@ -13,10 +12,9 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { linkAttachment } from '../../services/cloudinaryService';
 import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverService';
 import { stripDriverLog } from '../../utils/driverLog';
-import TripCompletionModal from '../../components/forms/TripCompletionModal';
+import DriverTripModal from '../../components/driver/DriverTripModal';
 
 const fmtDate = (d) => {
   if (!d) return '—';
@@ -26,6 +24,7 @@ const fmtDate = (d) => {
 
 const StatusPill = ({ status }) => {
   const cfg = {
+    in_progress: { label: 'Trip Started', cls: 'bg-indigo-50 text-indigo-700 border border-indigo-200', dot: 'bg-indigo-500 animate-pulse' },
     vehicle_assigned: { label: 'Active Trip', cls: 'bg-blue-50 text-blue-700 border border-blue-200', dot: 'bg-blue-500 animate-pulse' },
     travel_completed: { label: 'Awaiting Requester', cls: 'bg-amber-50 text-amber-700 border border-amber-200', dot: 'bg-amber-500' },
     trip_disputed: { label: 'Under Office Review', cls: 'bg-red-50 text-red-700 border border-red-200', dot: 'bg-red-500' },
@@ -45,18 +44,19 @@ const DriverDashboard = () => {
   const navigate = useNavigate();
   const [data, setData] = useState(() => getCachedDriverTrips(profile?.id));
   const [loading, setLoading] = useState(!data);
-  const [actionLoading, setActionLoading] = useState(false);
   const [showCompletionForm, setShowCompletionForm] = useState(null);
 
   const driverRecord = data?.driver;
   const allTrips = data?.trips || [];
   const withStatus = (status) => allTrips.filter(t => t.current_status === status);
-  const currentTrip = allTrips.find(t => t.current_status === 'vehicle_assigned');
+  // A trip that has started comes first, then the next one to start
+  const currentTrip = allTrips.find(t => t.current_status === 'in_progress')
+    || allTrips.find(t => t.current_status === 'vehicle_assigned');
   const tripHistory = allTrips
     .filter(t => ['travel_completed', 'trip_disputed', 'completed'].includes(t.current_status))
     .slice(0, 5);
   const stats = {
-    active: withStatus('vehicle_assigned').length,
+    active: withStatus('vehicle_assigned').length + withStatus('in_progress').length,
     pending: withStatus('travel_completed').length + withStatus('trip_disputed').length,
     completed: withStatus('completed').length,
   };
@@ -73,42 +73,6 @@ const DriverDashboard = () => {
   }, [profile]);
 
   useEffect(() => { fetchDriverData(); }, [fetchDriverData]);
-
-  const handleCompleteTrip = async (formData) => {
-    if (!currentTrip) return;
-    const { attachments, ...tripData } = formData;
-    setActionLoading(true);
-    try {
-      let apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001/api/v1';
-      if (apiBase && !apiBase.includes('/api/v1')) apiBase = `${apiBase.replace(/\/$/, '')}/api/v1`;
-
-      const { data: { session } } = await supabase.auth.getSession();
-      const headers = { 'Content-Type': 'application/json' };
-      if (session?.access_token) headers['Authorization'] = `Bearer ${session.access_token}`;
-
-      const response = await fetch(`${apiBase}/driver/complete-trip`, {
-        method: 'POST', headers,
-        body: JSON.stringify({ request_id: currentTrip.id, driver_id: driverRecord?.id, ...tripData })
-      });
-      const data = await response.json();
-      if (!data.success) throw new Error(data.message || 'Failed to complete trip');
-
-      if (attachments?.length > 0) {
-        try { await Promise.all(attachments.map(f => linkAttachment(currentTrip.id, f))); }
-        catch (e) { console.error('Attachment link error:', e); }
-      }
-
-      // The server asks the requester to confirm the trip
-      toast.success('Trip completed & sent to the requester to confirm.');
-      setShowCompletionForm(null);
-      setLoading(true);
-      fetchDriverData();
-    } catch (err) {
-      toast.error('Failed to complete trip: ' + err.message);
-    } finally {
-      setActionLoading(false);
-    }
-  };
 
   if (loading) return (
     <DashboardLayout>
@@ -259,13 +223,10 @@ const DriverDashboard = () => {
                   <div className="px-5 py-4 bg-gray-50">
                     <button
                       onClick={() => setShowCompletionForm(currentTrip)}
-                      disabled={actionLoading}
-                      className="w-full flex items-center justify-center gap-2 py-3 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl font-bold text-sm transition-colors shadow-sm disabled:opacity-50"
+                      className="w-full flex items-center justify-center gap-2 py-3 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl font-bold text-sm transition-colors shadow-sm"
                     >
-                      {actionLoading
-                        ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        : <BadgeCheck className="w-4 h-4" />}
-                      {actionLoading ? 'Submitting...' : 'Mark Trip as Complete'}
+                      <BadgeCheck className="w-4 h-4" />
+                      {currentTrip.current_status === 'in_progress' ? 'Fuel, Charges & Finish Trip' : 'Start Trip (OTP)'}
                     </button>
                   </div>
                 </div>
@@ -418,11 +379,10 @@ const DriverDashboard = () => {
       </DashboardLayout>
 
       {showCompletionForm && (
-        <TripCompletionModal
+        <DriverTripModal
           trip={showCompletionForm}
           onClose={() => setShowCompletionForm(null)}
-          onFinish={handleCompleteTrip}
-          actionLoading={actionLoading}
+          onChanged={fetchDriverData}
         />
       )}
     </div>

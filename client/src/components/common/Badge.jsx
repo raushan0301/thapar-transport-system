@@ -99,6 +99,12 @@ export const StatusBadge = ({ status }) => {
       label: 'Vehicle Assigned',
       dot: true
     },
+    in_progress: {
+      variant: 'primary',
+      label: 'Trip Started',
+      dot: true,
+      pulse: true
+    },
     travel_completed: {
       variant: 'warning',
       label: 'Awaiting Requester Confirmation',

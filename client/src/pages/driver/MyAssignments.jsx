@@ -1,16 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Loader from '../../components/common/Loader';
-import { supabase } from '../../services/supabase';
 import { useAuth } from '../../context/AuthContext';
 import {
   Search, MapPin, Calendar, Clock, CheckCircle2,
   AlertCircle, RefreshCcw, Navigation,
   Users, BadgeCheck, ClipboardList
 } from 'lucide-react';
-import { linkAttachment } from '../../services/cloudinaryService';
 import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverService';
-import TripCompletionModal from '../../components/forms/TripCompletionModal';
+import DriverTripModal from '../../components/driver/DriverTripModal';
 import toast from 'react-hot-toast';
 
 const fmtDate = (d) => {
@@ -21,6 +19,7 @@ const fmtDate = (d) => {
 
 const StatusBadge = ({ status }) => {
   const cfg = {
+    in_progress:      { label: 'Trip Started', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200', dot: 'animate-pulse bg-indigo-500' },
     vehicle_assigned: { label: 'Active Trip', cls: 'bg-blue-50 text-blue-700 border-blue-200', dot: 'animate-pulse bg-blue-500' },
     travel_completed: { label: 'Awaiting Requester', cls: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
     trip_disputed:    { label: 'Under Office Review', cls: 'bg-red-50 text-red-700 border-red-200', dot: 'bg-red-500' },
@@ -35,8 +34,8 @@ const StatusBadge = ({ status }) => {
   );
 };
 
-const TripCard = ({ trip, idx, setShowCompletionForm, actionLoading }) => {
-  const isActive = trip.current_status === 'vehicle_assigned';
+const TripCard = ({ trip, idx, setShowCompletionForm }) => {
+  const isActive = ['vehicle_assigned', 'in_progress'].includes(trip.current_status);
   const isReview = ['travel_completed', 'trip_disputed'].includes(trip.current_status);
   const isDone   = trip.current_status === 'completed';
   const requester = trip.user || {};
@@ -120,15 +119,10 @@ const TripCard = ({ trip, idx, setShowCompletionForm, actionLoading }) => {
         {isActive && (
           <button
             onClick={() => setShowCompletionForm(trip)}
-            disabled={!!actionLoading}
-            className="w-full flex items-center justify-center gap-2 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold transition-colors shadow-sm disabled:opacity-50"
+            className="w-full flex items-center justify-center gap-2 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold transition-colors shadow-sm"
           >
-            {actionLoading ? (
-              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <BadgeCheck className="w-4 h-4" />
-            )}
-            Mark Trip as Complete
+            <BadgeCheck className="w-4 h-4" />
+            {trip.current_status === 'in_progress' ? 'Fuel, Charges & Finish Trip' : 'Start Trip (OTP)'}
           </button>
         )}
         {isReview && (
@@ -152,7 +146,6 @@ const MyAssignments = () => {
   const { profile } = useAuth();
   const [data, setData] = useState(() => getCachedDriverTrips(profile?.id));
   const [loading, setLoading] = useState(!data);
-  const [actionLoading, setActionLoading] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedTripForCompletion, setSelectedTripForCompletion] = useState(null);
@@ -173,46 +166,6 @@ const MyAssignments = () => {
 
   useEffect(() => { fetchDriverData(); }, [fetchDriverData]);
 
-  const handleCompleteTrip = async (formData) => {
-    const { attachments, ...tripData } = formData;
-    const requestId = selectedTripForCompletion.id;
-    setActionLoading(requestId);
-    try {
-      let apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001/api/v1';
-      if (apiBase && !apiBase.includes('/api/v1')) apiBase = `${apiBase.replace(/\/$/, '')}/api/v1`;
-
-      const { data: { session } } = await supabase.auth.getSession();
-      const headers = { 'Content-Type': 'application/json' };
-      if (session?.access_token) headers['Authorization'] = `Bearer ${session.access_token}`;
-
-      const response = await fetch(`${apiBase}/driver/complete-trip`, {
-        method: 'POST', headers,
-        body: JSON.stringify({ request_id: requestId, driver_id: driverRecord?.id, ...tripData })
-      });
-
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err.message || `Server error: ${response.status}`);
-      }
-      const data = await response.json();
-      if (!data.success) throw new Error(data.message || 'Failed to update trip status');
-
-      if (attachments?.length > 0) {
-        try { await Promise.all(attachments.map(f => linkAttachment(requestId, f))); }
-        catch (e) { console.error('Attachment link error:', e); }
-      }
-
-      // The server asks the requester to confirm the trip
-      toast.success('Trip completed! Sent to the requester to confirm.');
-      setSelectedTripForCompletion(null);
-      setLoading(true);
-      fetchDriverData();
-    } catch (err) {
-      toast.error('Failed to complete trip: ' + err.message);
-    } finally {
-      setActionLoading(null);
-    }
-  };
 
   const filtered = assignments.filter(a => {
     const s = searchTerm.toLowerCase();
@@ -222,14 +175,14 @@ const MyAssignments = () => {
       || a.user?.full_name?.toLowerCase().includes(s);
     const matchStatus =
       statusFilter === 'all' ||
-      (statusFilter === 'active' && a.current_status === 'vehicle_assigned') ||
+      (statusFilter === 'active' && ['vehicle_assigned', 'in_progress'].includes(a.current_status)) ||
       (statusFilter === 'review' && ['travel_completed', 'trip_disputed'].includes(a.current_status)) ||
       (statusFilter === 'done'   && a.current_status === 'completed');
     return matchSearch && matchStatus;
   });
 
   const counts = {
-    active: assignments.filter(a => a.current_status === 'vehicle_assigned').length,
+    active: assignments.filter(a => ['vehicle_assigned', 'in_progress'].includes(a.current_status)).length,
     review: assignments.filter(a => ['travel_completed', 'trip_disputed'].includes(a.current_status)).length,
     done:   assignments.filter(a => a.current_status === 'completed').length,
   };
@@ -329,7 +282,6 @@ const MyAssignments = () => {
                 trip={trip}
                 idx={idx}
                 setShowCompletionForm={setSelectedTripForCompletion}
-                actionLoading={actionLoading}
               />
             ))
           )}
@@ -337,11 +289,10 @@ const MyAssignments = () => {
 
         {/* Completion Modal */}
         {selectedTripForCompletion && (
-          <TripCompletionModal
+          <DriverTripModal
             trip={selectedTripForCompletion}
             onClose={() => setSelectedTripForCompletion(null)}
-            onFinish={handleCompleteTrip}
-            actionLoading={actionLoading === selectedTripForCompletion.id}
+            onChanged={fetchDriverData}
           />
         )}
       </DashboardLayout>
