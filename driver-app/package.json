@@ -6,7 +6,8 @@
   "scripts": {
     "sync": "cap sync android",
     "icons": "capacitor-assets generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#ffffff'",
-    "build:apk": "cap sync android && cd android && ./gradlew assembleRelease"
+    "build:apk": "cap sync android && cd android && ./gradlew assembleRelease",
+    "publish:web": "node scripts/publish-apk.js"
   },
   "dependencies": {
     "@capacitor-community/background-geolocation": "^1.3.2",

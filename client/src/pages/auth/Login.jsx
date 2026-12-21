@@ -157,6 +157,13 @@ const Login = () => {
             Create an account →
           </Link>
         </div>
+
+        {/* Drivers: where to get the Android app */}
+        <div className="text-center mt-4">
+          <Link to="/driver-app" className="text-sm text-gray-500 hover:text-blue-600 transition-colors">
+            Driver? Get the TTMS Android app
+          </Link>
+        </div>
       </div>
 
       {/* Footer */}

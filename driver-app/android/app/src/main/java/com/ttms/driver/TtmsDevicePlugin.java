@@ -151,6 +151,18 @@ public class TtmsDevicePlugin extends Plugin {
         call.resolve();
     }
 
+    /** Opens a web address in the phone's browser (the app itself can't download APK updates). */
+    @PluginMethod
+    public void openInBrowser(PluginCall call) {
+        String url = call.getString("url");
+        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) {
+            call.reject("A web address is required");
+            return;
+        }
+        if (start(new Intent(Intent.ACTION_VIEW, Uri.parse(url)))) call.resolve();
+        else call.reject("No browser found");
+    }
+
     @PluginMethod
     public void openAppSettings(PluginCall call) {
         openAppDetails();

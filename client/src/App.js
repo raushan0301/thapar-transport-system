@@ -5,6 +5,7 @@ import { AuthProvider } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
 import AppRoutes from './routes/AppRoutes';
 import DriverLocationSharing from './components/driver/DriverLocationSharing';
+import AppUpdateNotice from './components/driver/AppUpdateNotice';
 
 function App() {
   return (
@@ -14,6 +15,8 @@ function App() {
           <AppRoutes />
           {/* Drivers on the website share their location during a trip's tracking window */}
           <DriverLocationSharing />
+          {/* Driver app: tells drivers when a newer APK is available */}
+          <AppUpdateNotice />
           <Toaster
             position="top-right"
             toastOptions={{

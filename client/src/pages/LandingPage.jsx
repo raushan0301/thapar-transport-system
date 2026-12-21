@@ -273,6 +273,7 @@ const LandingPage = () => {
                 <li><a href="#features" className="text-gray-400 hover:text-white transition-colors">Features</a></li>
                 <li><a href="#how-it-works" className="text-gray-400 hover:text-white transition-colors">How It Works</a></li>
                 <li><Link to="/about" className="text-gray-400 hover:text-white transition-colors">About & Developer</Link></li>
+                <li><Link to="/driver-app" className="text-gray-400 hover:text-white transition-colors">Driver App (Android)</Link></li>
                 <li><Link to="/login" className="text-gray-400 hover:text-white transition-colors">Login</Link></li>
                 <li><Link to="/register" className="text-gray-400 hover:text-white transition-colors">Register</Link></li>
               </ul>

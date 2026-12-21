@@ -22,6 +22,7 @@ const NotFound = lazyPage(() => import('../pages/shared/NotFound'));
 const Unauthorized = lazyPage(() => import('../pages/shared/Unauthorized'));
 const Profile = lazyPage(() => import('../pages/shared/Profile'));
 const About = lazyPage(() => import('../pages/shared/About'));
+const DriverApp = lazyPage(() => import('../pages/shared/DriverApp'));
 
 // User Pages
 const UserDashboard = lazyPage(() => import('../pages/user/UserDashboard'));
@@ -171,6 +172,8 @@ const AppRoutes = () => {
       />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/about" element={<About />} />
+      {/* Driver app download: public, so drivers can install before signing in */}
+      <Route path="/driver-app" element={<DriverApp />} />
 
       {/* Protected Profile */}
       <Route

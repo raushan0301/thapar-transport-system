@@ -1,0 +1,10 @@
+{
+  "versionName": "1.0.0",
+  "versionCode": 1,
+  "file": "/downloads/ttms-driver.apk",
+  "sizeBytes": 5176818,
+  "sha256": "0ca3f7809ee8591d299c6335a16a38cdc97fa8cf0d60d72f8c3756c580b17ff2",
+  "minAndroid": "6.0",
+  "releasedAt": "2026-12-21",
+  "notes": "First release: background trip location sharing, trip reminders and phone setup checklist."
+}

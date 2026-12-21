@@ -14,7 +14,8 @@ import {
   Shield,
   UserCheck,
   Truck,
-  Info
+  Info,
+  Smartphone
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ROLES } from '../../utils/constants';
@@ -149,7 +150,9 @@ const Sidebar = ({ isOpen, onClose }) => {
         { name: 'Dashboard', path: '/dashboard', icon: Home },
         { name: 'My Assignments', path: '/driver/assignments', icon: Truck },
         { name: 'My Profile', path: '/driver/profile', icon: UserCheck },
-        ...(window.Capacitor?.isNativePlatform?.() ? [{ name: 'App Setup', path: '/driver/app-setup', icon: Settings }] : []),
+        ...(window.Capacitor?.isNativePlatform?.()
+          ? [{ name: 'App Setup', path: '/driver/app-setup', icon: Settings }, { name: 'App Updates', path: '/driver-app', icon: Smartphone }]
+          : [{ name: 'Get the Driver App', path: '/driver-app', icon: Smartphone }]),
       ];
     }
 
