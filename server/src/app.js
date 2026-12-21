@@ -1,4 +1,5 @@
 require('dotenv').config();
+const http = require('http');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -6,8 +7,10 @@ const morgan = require('morgan');
 const compression = require('compression');
 const logger = require('./utils/logger');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
-const { apiLimiter } = require('./middleware/rateLimiter');
+const { apiLimiter, trackingLimiter } = require('./middleware/rateLimiter');
 const routes = require('./routes');
+const realtime = require('./realtime/socket');
+const trackingJob = require('./realtime/trackingJob');
 const { PORT, FRONTEND_URL, NODE_ENV } = require('./config/constants');
 
 // Create Express app
@@ -64,6 +67,7 @@ if (NODE_ENV === 'development') {
 // Rate limiting
 app.use('/api', (req, res, next) => {
     if (req.path.startsWith('/v1/upload')) return next();
+    if (req.path === '/v1/tracking/points') return trackingLimiter(req, res, next);
     return apiLimiter(req, res, next);
 });
 
@@ -93,7 +97,10 @@ app.use(notFound);
 app.use(errorHandler);
 
 // Start server
-const server = app.listen(PORT, () => {
+const server = http.createServer(app);
+realtime.init(server, allowedOrigins);
+trackingJob.start();
+server.listen(PORT, () => {
     logger.info(`🚀 Server running on port ${PORT} in ${NODE_ENV} mode`);
     logger.info(`📡 API available at http://localhost:${PORT}/api/v1`);
     logger.info(`🌐 CORS enabled for ${FRONTEND_URL}`);
@@ -102,6 +109,7 @@ const server = app.listen(PORT, () => {
 // Graceful shutdown
 process.on('SIGTERM', () => {
     logger.info('SIGTERM signal received: closing HTTP server');
+    trackingJob.stop();
     server.close(() => {
         logger.info('HTTP server closed');
         process.exit(0);
@@ -110,6 +118,7 @@ process.on('SIGTERM', () => {
 
 process.on('SIGINT', () => {
     logger.info('SIGINT signal received: closing HTTP server');
+    trackingJob.stop();
     server.close(() => {
         logger.info('HTTP server closed');
         process.exit(0);

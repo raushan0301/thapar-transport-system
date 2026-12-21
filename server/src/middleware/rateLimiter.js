@@ -66,8 +66,20 @@ const exportLimiter = rateLimit({
     message: tooMany('Too many export requests, please try again later')
 });
 
+/**
+ * GPS uploads from a driver's phone, per person: a batch every 10-30 seconds
+ * through a whole trip, kept apart from the normal allowance.
+ */
+const trackingLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: parseInt(process.env.RATE_LIMIT_TRACKING_MAX, 10) || 300,
+    keyGenerator: sessionKey,
+    message: tooMany('Too many location uploads, please slow down')
+});
+
 module.exports = {
     apiLimiter,
+    trackingLimiter,
     uploadLimiter,
     exportLimiter
 };

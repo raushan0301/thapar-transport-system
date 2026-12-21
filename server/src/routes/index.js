@@ -8,6 +8,8 @@ const analyticsRoutes = require('./analyticsRoutes');
 const userRoutes = require('./userRoutes');
 const driverRoutes = require('./driverRoutes');
 const requestRoutes = require('./requestRoutes');
+const trackingRoutes = require('./trackingRoutes');
+const mapsRoutes = require('./mapsRoutes');
 
 // Health check
 router.get('/health', (req, res) => {
@@ -27,5 +29,7 @@ router.use('/analytics', verifyToken, analyticsRoutes);
 router.use('/users', userRoutes); // Protected internally via optionalAuth & roles
 router.use('/driver', verifyToken, driverRoutes);
 router.use('/requests', verifyToken, requestRoutes);
+router.use('/tracking', verifyToken, trackingRoutes);
+router.use('/maps', verifyToken, mapsRoutes);
 
 module.exports = router;

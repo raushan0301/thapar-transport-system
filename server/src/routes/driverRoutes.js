@@ -7,6 +7,9 @@ const TRIP_FIELDS = '*, user:users!transport_requests_user_id_fkey(full_name, em
 const { notifyTripFinished } = require('../utils/tripCompletion');
 const { upload } = require('../controllers/uploadController');
 const { uploadFile } = require('../services/cloudinaryService');
+const realtime = require('../realtime/socket');
+const { saveGpsSummary } = require('../services/trackingStore');
+const logger = require('../utils/logger');
 
 /**
  * GET /api/v1/driver/trips?user_id=xxx
@@ -217,6 +220,7 @@ router.post('/start-trip', upload.single('photo'), async (req, res) => {
         if (error) throw error;
         if (!data) return fail(res, 409, 'This trip has already started');
 
+        realtime.emitTripState(data.id, 'on_trip', 'in_progress');
         await tellRequester(data, 'Your Trip Has Started',
             `Your driver has started the trip to ${data.place_of_visit} (${data.request_number}).`);
         res.json({ success: true, message: 'Trip started', trip: data });
@@ -321,6 +325,14 @@ router.post('/complete-trip', upload.single('photo'), async (req, res) => {
             .maybeSingle();
         if (error) throw error;
         if (!data) return fail(res, 409, 'This trip has already been finished');
+
+        // GPS distance check against the meter. Never stops the trip from finishing.
+        try {
+            Object.assign(data, await saveGpsSummary(data));
+        } catch (gpsErr) {
+            logger.error('GPS summary failed:', gpsErr.message || gpsErr);
+        }
+        realtime.emitTripState(data.id, 'ended', 'travel_completed');
 
         // The driver and vehicle stay busy until the requester confirms the trip
         await notifyTripFinished(supabaseAdmin, data);
