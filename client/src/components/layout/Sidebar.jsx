@@ -149,6 +149,7 @@ const Sidebar = ({ isOpen, onClose }) => {
         { name: 'Dashboard', path: '/dashboard', icon: Home },
         { name: 'My Assignments', path: '/driver/assignments', icon: Truck },
         { name: 'My Profile', path: '/driver/profile', icon: UserCheck },
+        ...(window.Capacitor?.isNativePlatform?.() ? [{ name: 'App Setup', path: '/driver/app-setup', icon: Settings }] : []),
       ];
     }
 

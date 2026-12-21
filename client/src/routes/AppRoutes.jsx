@@ -48,6 +48,7 @@ const AuditLogs = lazyPage(() => import('../pages/admin/AuditLogs'));
 // Driver Pages
 const DriverDashboard = lazyPage(() => import('../pages/driver/DriverDashboard'));
 const DriverProfile = lazyPage(() => import('../pages/driver/DriverProfile'));
+const DriverAppSetup = lazyPage(() => import('../pages/driver/AppSetup'));
 const MyAssignments = lazyPage(() => import('../pages/driver/MyAssignments'));
 
 // Registrar Pages
@@ -369,6 +370,16 @@ const AppRoutes = () => {
           <PrivateRoute>
             <RoleRoute allowedRoles={[ROLES.DRIVER]}>
               <DriverProfile />
+            </RoleRoute>
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/driver/app-setup"
+        element={
+          <PrivateRoute>
+            <RoleRoute allowedRoles={[ROLES.DRIVER]}>
+              <DriverAppSetup />
             </RoleRoute>
           </PrivateRoute>
         }

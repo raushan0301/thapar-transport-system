@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">TTMS</string>
+    <string name="title_activity_main">TTMS</string>
+    <string name="package_name">com.ttms.driver</string>
+    <string name="custom_url_scheme">com.ttms.driver</string>
+    <!-- Background trip location notification -->
+    <string name="capacitor_background_geolocation_notification_channel_name">Trip location sharing</string>
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_tracking</string>
+</resources>

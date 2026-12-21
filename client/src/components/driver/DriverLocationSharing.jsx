@@ -1,15 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Navigation, AlertTriangle, MapPinOff } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Navigation, AlertTriangle, MapPinOff, Settings2 } from 'lucide-react';
+import { App as CapApp } from '@capacitor/app';
 import { useAuth } from '../../context/AuthContext';
-import { fetchMySchedule, sendPoints } from '../../services/trackingApi';
+import { fetchMySchedule } from '../../services/trackingApi';
+import {
+  isNativeApp, startWatching, uploadPoints, scheduleTripReminders, deviceStatus,
+} from '../../services/driverDevice';
 
 /**
- * Shares the driver's location from the website while a trip's tracking window is open
+ * Shares the driver's location while a trip's tracking window is open
  * (30 minutes before the trip until it is finished).
  *
- * A website only gets GPS while this page is open and the screen is on, so the screen is
- * kept awake and the driver is asked to keep it open. The Android driver app does this
- * in the background instead and skips this component.
+ *  - TTMS Android app: background GPS with a permanent notification, so the driver can
+ *    lock the phone, take calls or use Google Maps. Phone reminders fire when sharing
+ *    should start, in case the app was closed.
+ *  - Website: only while this page is open and the screen is on, so the screen is kept
+ *    awake and the driver is asked to keep it open.
+ *
+ * Points wait in a queue on the phone when there is no internet and are sent later.
  */
 
 const SCHEDULE_EVERY_MS = 2 * 60 * 1000;
@@ -17,9 +26,7 @@ const SEND_EVERY_MS = 15 * 1000;
 const MIN_GAP_MS = 5 * 1000;   // at most one point every 5 seconds
 const MIN_MOVE_M = 10;          // ...unless the car moved at least this far
 const QUEUE_KEY = 'ttms.gpsQueue';
-const MAX_QUEUE = 2000;
-
-const inNativeApp = () => !!window.Capacitor?.isNativePlatform?.();
+const MAX_QUEUE = 5000;
 
 const metres = (a, b) => {
   const R = 6371000;
@@ -29,7 +36,6 @@ const metres = (a, b) => {
   return 2 * R * Math.asin(Math.sqrt(h));
 };
 
-// Unsent points survive a page reload or a lost connection
 const loadQueue = () => {
   try { return JSON.parse(localStorage.getItem(QUEUE_KEY)) || {}; } catch { return {}; }
 };
@@ -39,31 +45,40 @@ const saveQueue = (q) => {
 
 const DriverLocationSharing = () => {
   const { profile } = useAuth();
-  const isDriver = profile?.role === 'driver' && !inNativeApp();
+  const isDriver = profile?.role === 'driver';
+  const native = isNativeApp();
   const [trip, setTrip] = useState(null);       // the trip being shared
-  const [problem, setProblem] = useState(null); // permission or GPS problem
+  const [problem, setProblem] = useState(null); // { message, kind }
+  const [setupMissing, setSetupMissing] = useState(0);
   const queue = useRef(loadQueue());           // request id -> points
   const lastPoint = useRef(null);
-  const watchId = useRef(null);
   const wakeLock = useRef(null);
   const sending = useRef(false);
+  const nextCheck = useRef(null);
 
   // Which trip to share: a started trip first, else the next open one
   const refreshSchedule = useCallback(async () => {
     try {
       const res = await fetchMySchedule();
-      const open = (res.trips || []).filter((t) => t.tracking_open);
+      const trips = res.trips || [];
+      const open = trips.filter((t) => t.tracking_open);
       const next = open.find((t) => t.current_status === 'in_progress') || open[0] || null;
       setTrip((prev) => (prev?.request_id === next?.request_id ? prev : next));
-    } catch { /* keep the current state; try again next time */ }
-  }, []);
 
-  useEffect(() => {
-    if (!isDriver) return undefined;
-    refreshSchedule();
-    const timer = setInterval(refreshSchedule, SCHEDULE_EVERY_MS);
-    return () => clearInterval(timer);
-  }, [isDriver, refreshSchedule]);
+      if (native) {
+        scheduleTripReminders(trips);
+        // Check again right when the next trip's sharing should start
+        clearTimeout(nextCheck.current);
+        const soonest = trips
+          .map((t) => (t.opens_at ? new Date(t.opens_at).getTime() : Infinity))
+          .filter((at) => at > Date.now())
+          .sort((a, b) => a - b)[0];
+        if (soonest && soonest - Date.now() < SCHEDULE_EVERY_MS) {
+          nextCheck.current = setTimeout(refreshSchedule, soonest - Date.now() + 1000);
+        }
+      }
+    } catch { /* keep the current state; try again next time */ }
+  }, [native]);
 
   // Upload queued points; drops a trip's queue if the server says sharing has ended
   const flush = useCallback(async () => {
@@ -71,10 +86,10 @@ const DriverLocationSharing = () => {
     sending.current = true;
     try {
       for (const [requestId, points] of Object.entries(queue.current)) {
-        if (!points.length) continue;
+        if (!points.length) { delete queue.current[requestId]; continue; }
         const batch = points.slice(0, 500);
         try {
-          await sendPoints(requestId, batch);
+          await uploadPoints(requestId, batch);
           queue.current[requestId] = points.slice(batch.length);
         } catch (err) {
           const status = err.response?.status;
@@ -92,25 +107,35 @@ const DriverLocationSharing = () => {
     }
   }, [refreshSchedule]);
 
+  // Schedule checks; in the app also when it comes back to the front
+  useEffect(() => {
+    if (!isDriver) return undefined;
+    refreshSchedule();
+    const timer = setInterval(refreshSchedule, SCHEDULE_EVERY_MS);
+    let resumeHandle = null;
+    if (native) {
+      CapApp.addListener('resume', () => { refreshSchedule(); flush(); })
+        .then((h) => { resumeHandle = h; })
+        .catch(() => {});
+      deviceStatus().then((s) => setSetupMissing(s?.missing?.length || 0));
+    }
+    return () => {
+      clearInterval(timer);
+      clearTimeout(nextCheck.current);
+      resumeHandle?.remove?.();
+    };
+  }, [isDriver, native, refreshSchedule, flush]);
+
   // Watch GPS while a trip is open
   useEffect(() => {
     if (!isDriver || !trip) return undefined;
-    if (!navigator.geolocation) { setProblem('This browser cannot share location.'); return undefined; }
-
     const requestId = trip.request_id;
-    watchId.current = navigator.geolocation.watchPosition(
-      (pos) => {
+
+    const stopWatching = startWatching({
+      onPoint: (p) => {
         setProblem(null);
-        const p = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-          speed: pos.coords.speed,
-          heading: pos.coords.heading,
-          recorded_at: new Date(pos.timestamp || Date.now()).toISOString(),
-        };
-        const prev = lastPoint.current;
         const t = new Date(p.recorded_at).getTime();
+        const prev = lastPoint.current;
         if (prev && t - prev.t < MIN_GAP_MS && metres(prev, p) < MIN_MOVE_M) return;
         lastPoint.current = { ...p, t };
         const list = queue.current[requestId] || [];
@@ -118,20 +143,17 @@ const DriverLocationSharing = () => {
         queue.current[requestId] = list.slice(-MAX_QUEUE);
         saveQueue(queue.current);
       },
-      (err) => setProblem(err.code === 1
-        ? 'Location permission is off. Allow location for this site so the requester can see you coming.'
-        : 'Waiting for GPS signal…'),
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 }
-    );
+      onError: (message, kind) => setProblem({ message, kind }),
+    });
 
     const sender = setInterval(flush, SEND_EVERY_MS);
     const online = () => flush();
     window.addEventListener('online', online);
 
-    // Keep the screen on: GPS stops when it turns off
+    // Website only: keep the screen on, because GPS stops when it turns off
     const lock = async () => {
       try {
-        if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+        if (!native && 'wakeLock' in navigator && document.visibilityState === 'visible') {
           wakeLock.current = await navigator.wakeLock.request('screen');
         }
       } catch { /* not supported or refused */ }
@@ -141,7 +163,7 @@ const DriverLocationSharing = () => {
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
-      navigator.geolocation.clearWatch(watchId.current);
+      stopWatching();
       clearInterval(sender);
       window.removeEventListener('online', online);
       document.removeEventListener('visibilitychange', onVisible);
@@ -149,23 +171,38 @@ const DriverLocationSharing = () => {
       wakeLock.current = null;
       flush();
     };
-  }, [isDriver, trip, flush]);
+  }, [isDriver, trip, native, flush]);
 
-  if (!isDriver || !trip) return null;
+  if (!isDriver) return null;
 
+  // In the app, before any trip: remind the driver to finish setup
+  if (!trip) {
+    if (!native || !setupMissing) return null;
+    return (
+      <div className="fixed bottom-0 inset-x-0 z-[1500] px-3 pb-3 pointer-events-none">
+        <Link to="/driver/app-setup" className="max-w-xl mx-auto rounded-2xl shadow-2xl px-4 py-3 flex items-center gap-3 pointer-events-auto bg-amber-500 text-white">
+          <Settings2 className="w-5 h-5 shrink-0" />
+          <p className="text-sm font-bold">Finish app setup: {setupMissing} step{setupMissing === 1 ? '' : 's'} left, so trips are tracked reliably</p>
+        </Link>
+      </div>
+    );
+  }
+
+  const Icon = problem ? (problem.kind === 'permission' ? MapPinOff : AlertTriangle) : Navigation;
   return (
     <div className="fixed bottom-0 inset-x-0 z-[1500] px-3 pb-3 pointer-events-none">
       <div className={`max-w-xl mx-auto rounded-2xl shadow-2xl px-4 py-3 flex items-start gap-3 pointer-events-auto ${problem ? 'bg-amber-500 text-white' : 'bg-gray-900 text-white'}`}>
-        {problem
-          ? (problem.startsWith('Location permission') ? <MapPinOff className="w-5 h-5 mt-0.5 shrink-0" /> : <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0" />)
-          : <Navigation className="w-5 h-5 mt-0.5 shrink-0 animate-pulse text-green-400" />}
+        <Icon className={`w-5 h-5 mt-0.5 shrink-0 ${problem ? '' : 'animate-pulse text-green-400'}`} />
         <div className="text-sm">
-          <p className="font-bold">
-            {problem || `Sharing your location · ${trip.request_number}`}
-          </p>
+          <p className="font-bold">{problem?.message || `Sharing your location · ${trip.request_number}`}</p>
           <p className="text-xs opacity-80">
-            Keep this screen open and switched on during the trip. Location stops if you lock the phone or switch apps.
+            {native
+              ? 'You can lock the phone, take calls or use Google Maps. Sharing stops by itself when you finish the trip.'
+              : 'Keep this screen open and switched on during the trip. Location stops if you lock the phone or switch apps.'}
           </p>
+          {native && problem?.kind === 'permission' && (
+            <Link to="/driver/app-setup" className="text-xs font-bold underline">Open app setup</Link>
+          )}
         </div>
       </div>
     </div>

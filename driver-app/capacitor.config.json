@@ -1,0 +1,20 @@
+{
+  "appId": "com.ttms.driver",
+  "appName": "TTMS",
+  "webDir": "www",
+  "server": {
+    "url": "https://thapar-transport-system.vercel.app/dashboard",
+    "cleartext": false,
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "useLegacyBridge": true,
+    "appendUserAgent": "TTMSDriverApp"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_tracking",
+      "iconColor": "#1e3a8a"
+    }
+  }
+}
