@@ -37,7 +37,7 @@ const TravelCompletion = () => {
       const { data, error } = await supabase
         .from('transport_requests')
         .select('*, user:users!transport_requests_user_id_fkey(full_name, email)')
-        .in('current_status', ['vehicle_assigned', 'travel_completed'])
+        .in('current_status', ['vehicle_assigned', 'travel_completed', 'trip_disputed'])
         .order('date_of_visit', { ascending: true });
 
       if (error) throw error;
@@ -68,12 +68,24 @@ const TravelCompletion = () => {
 
   const [requestAttachments, setRequestAttachments] = useState([]);
 
+  // 'finish': the trip is still on the road (e.g. the driver has no app account),
+  //           so the admin records the meter readings and it goes to the requester.
+  // 'resolve': the requester reported a problem; the admin fixes it and completes the trip.
+  const [mode, setMode] = useState('finish');
+
   const handleCompleteClick = async (request) => {
+    const resolving = request.current_status === 'trip_disputed';
+    setMode(resolving ? 'resolve' : 'finish');
     setSelectedRequest(request);
+    let rate = request.rate_per_km || '';
+    if (resolving && !rate) {
+      const { data: settings } = await supabase.from('rate_settings').select('per_km_rate').limit(1).maybeSingle();
+      rate = settings?.per_km_rate ?? '';
+    }
     setFormData({
       opening_meter: request.opening_meter || '',
       closing_meter: request.closing_meter || '',
-      rate_per_km: request.rate_per_km || '',
+      rate_per_km: rate,
       trip_type: request.trip_type || 'official'
     });
 
@@ -113,7 +125,7 @@ const TravelCompletion = () => {
   };
 
   const validateForm = () => {
-    if (!formData.opening_meter || !formData.closing_meter || !formData.rate_per_km) {
+    if (!formData.opening_meter || !formData.closing_meter || (mode === 'resolve' && !formData.rate_per_km)) {
       toast.error('Please fill in all required fields');
       return false;
     }
@@ -133,6 +145,44 @@ const TravelCompletion = () => {
     }
 
     return true;
+  };
+
+  // Record the end of a trip whose driver couldn't, then ask the requester to confirm it.
+  // The vehicle and driver stay booked until the requester confirms.
+  const handleRecordTripEnd = async () => {
+    if (!validateForm()) return;
+    setCompleting(true);
+    try {
+      const { error } = await supabase
+        .from('transport_requests')
+        .update({
+          opening_meter: parseInt(formData.opening_meter),
+          closing_meter: parseInt(formData.closing_meter),
+          total_distance: calculateDistance(),
+          trip_type: formData.trip_type,
+          current_status: 'travel_completed',
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', selectedRequest.id)
+        .eq('current_status', 'vehicle_assigned');
+      if (error) throw error;
+
+      await createNotification({
+        user_id: selectedRequest.user_id,
+        title: 'Please Confirm Your Trip',
+        message: `Your trip to ${selectedRequest.place_of_visit} (${selectedRequest.request_number}) has been completed. Please review the details and confirm it.`,
+        type: 'info',
+        related_request_id: selectedRequest.id
+      });
+
+      toast.success('Trip end recorded. Sent to the requester to confirm.');
+      setShowModal(false);
+      fetchRequests();
+    } catch (err) {
+      toast.error(`Failed to record the trip: ${err.message}`);
+    } finally {
+      setCompleting(false);
+    }
   };
 
   const handleCompleteTrip = async () => {
@@ -157,7 +207,8 @@ const TravelCompletion = () => {
           completed_at: new Date().toISOString(),
           updated_at: new Date().toISOString()
         })
-        .eq('id', selectedRequest.id);
+        .eq('id', selectedRequest.id)
+        .eq('current_status', 'trip_disputed');
 
       if (updateError) throw updateError;
 
@@ -178,8 +229,8 @@ const TravelCompletion = () => {
       // Notify the requester
       await createNotification({
         user_id: selectedRequest.user_id,
-        title: 'Travel Completed',
-        message: `Your transport trip (${selectedRequest.request_number}) has been marked as completed. Distance: ${distance} km.`,
+        title: 'Trip Completed',
+        message: `The Transport Office has resolved the problem you reported and completed trip ${selectedRequest.request_number}. Distance: ${distance} km.`,
         type: 'info',
         related_request_id: selectedRequest.id
       });
@@ -246,7 +297,7 @@ const TravelCompletion = () => {
             user_id: targetDriverUid,
             title: 'Trip Completed',
             message: `Your trip to ${selectedRequest.place_of_visit} on ${selectedRequest.date_of_visit} has been marked as completed by admin.`,
-            type: 'completed',
+            type: 'info',
             related_request_id: selectedRequest.id,
           }]);
         }
@@ -277,7 +328,7 @@ const TravelCompletion = () => {
             <CheckCircle2 className="w-8 h-8 text-blue-600" strokeWidth={1.5} />
             <h1 className="text-4xl font-bold text-gray-900">Travel Completion</h1>
           </div>
-          <p className="text-gray-600">Complete trips and make vehicles available for new assignments</p>
+          <p className="text-gray-600">Trips on the road and finished trips. The requester confirms each trip, which makes the vehicle and driver available again.</p>
         </div>
 
         <div className="bg-white rounded-xl p-4 mb-6 shadow-sm border border-gray-200" style={{ animation: 'slideUp 0.6s ease-out', animationDelay: '100ms', opacity: 0, animationFillMode: 'forwards' }}>
@@ -316,8 +367,12 @@ const TravelCompletion = () => {
                     <td className="px-6 py-4 text-gray-900">{req.place_of_visit}</td>
                     <td className="px-6 py-4">
                       {req.current_status === 'travel_completed' ? (
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800 border border-green-200">
-                          Finished by Driver
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                          Waiting for Requester
+                        </span>
+                      ) : req.current_status === 'trip_disputed' ? (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 border border-red-200" title={req.completion_issue || ''}>
+                          Problem Reported
                         </span>
                       ) : (
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 border border-blue-200">
@@ -326,7 +381,13 @@ const TravelCompletion = () => {
                       )}
                     </td>
                     <td className="px-6 py-4">
-                      <Button variant="primary" size="sm" onClick={() => handleCompleteClick(req)}>Complete Trip</Button>
+                      {req.current_status === 'travel_completed' ? (
+                        <span className="text-xs text-gray-500">The requester confirms it</span>
+                      ) : req.current_status === 'trip_disputed' ? (
+                        <Button variant="danger" size="sm" onClick={() => handleCompleteClick(req)}>Resolve &amp; Complete</Button>
+                      ) : (
+                        <Button variant="primary" size="sm" onClick={() => handleCompleteClick(req)}>Record Trip End</Button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -342,15 +403,24 @@ const TravelCompletion = () => {
           <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto animate-slideUp">
             <div className="p-6 border-b border-gray-200">
               <div className="flex items-center justify-between">
-                <h2 className="text-2xl font-bold text-gray-900">Complete Trip</h2>
+                <h2 className="text-2xl font-bold text-gray-900">{mode === 'resolve' ? 'Resolve & Complete Trip' : 'Record Trip End'}</h2>
                 <button onClick={() => setShowModal(false)} className="text-gray-400 hover:text-gray-600">
                   <X className="w-6 h-6" />
                 </button>
               </div>
               <p className="text-gray-600 mt-2">Request: {selectedRequest.request_number}</p>
+              {mode === 'finish' && (
+                <p className="text-sm text-gray-500 mt-1">The requester will be asked to confirm the trip. The vehicle and driver stay booked until they do.</p>
+              )}
             </div>
 
             <div className="p-6 space-y-6">
+              {mode === 'resolve' && selectedRequest.completion_issue && (
+                <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                  <p className="text-xs uppercase font-bold text-red-500 mb-1">Problem reported by the requester</p>
+                  <p className="text-sm text-red-900">"{selectedRequest.completion_issue}"</p>
+                </div>
+              )}
               {/* Trip Details */}
               <div className="bg-gray-50 rounded-lg p-4 grid grid-cols-2 gap-4">
                 <div className="space-y-4">
@@ -470,6 +540,7 @@ const TravelCompletion = () => {
                   </div>
                 )}
 
+                {mode === 'resolve' && (<>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Rate per KM (₹) <span className="text-red-500">*</span>
@@ -499,6 +570,7 @@ const TravelCompletion = () => {
                     </div>
                   </div>
                 )}
+                </>)}
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -527,19 +599,19 @@ const TravelCompletion = () => {
                 Cancel
               </button>
               <button
-                onClick={handleCompleteTrip}
+                onClick={mode === 'resolve' ? handleCompleteTrip : handleRecordTripEnd}
                 disabled={completing}
                 className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors flex items-center space-x-2"
               >
                 {completing ? (
                   <>
                     <Loader size="sm" />
-                    <span>Completing...</span>
+                    <span>Saving...</span>
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="w-5 h-5" />
-                    <span>Complete Trip</span>
+                    <span>{mode === 'resolve' ? 'Complete Trip' : 'Send to Requester'}</span>
                   </>
                 )}
               </button>

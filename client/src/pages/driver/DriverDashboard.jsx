@@ -16,7 +16,6 @@ import toast from 'react-hot-toast';
 import { linkAttachment } from '../../services/cloudinaryService';
 import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverService';
 import { stripDriverLog } from '../../utils/driverLog';
-import { notifyAdmins } from '../../services/requestService';
 import TripCompletionModal from '../../components/forms/TripCompletionModal';
 
 const fmtDate = (d) => {
@@ -28,7 +27,8 @@ const fmtDate = (d) => {
 const StatusPill = ({ status }) => {
   const cfg = {
     vehicle_assigned: { label: 'Active Trip', cls: 'bg-blue-50 text-blue-700 border border-blue-200', dot: 'bg-blue-500 animate-pulse' },
-    travel_completed: { label: 'Pending Admin Review', cls: 'bg-amber-50 text-amber-700 border border-amber-200', dot: 'bg-amber-500' },
+    travel_completed: { label: 'Awaiting Requester', cls: 'bg-amber-50 text-amber-700 border border-amber-200', dot: 'bg-amber-500' },
+    trip_disputed: { label: 'Under Office Review', cls: 'bg-red-50 text-red-700 border border-red-200', dot: 'bg-red-500' },
     completed: { label: 'Completed', cls: 'bg-green-50 text-green-700 border border-green-200', dot: 'bg-green-500' },
   };
   const c = cfg[status] || { label: status?.replace(/_/g, ' '), cls: 'bg-gray-100 text-gray-600 border border-gray-200', dot: 'bg-gray-400' };
@@ -53,11 +53,11 @@ const DriverDashboard = () => {
   const withStatus = (status) => allTrips.filter(t => t.current_status === status);
   const currentTrip = allTrips.find(t => t.current_status === 'vehicle_assigned');
   const tripHistory = allTrips
-    .filter(t => t.current_status === 'travel_completed' || t.current_status === 'completed')
+    .filter(t => ['travel_completed', 'trip_disputed', 'completed'].includes(t.current_status))
     .slice(0, 5);
   const stats = {
     active: withStatus('vehicle_assigned').length,
-    pending: withStatus('travel_completed').length,
+    pending: withStatus('travel_completed').length + withStatus('trip_disputed').length,
     completed: withStatus('completed').length,
   };
 
@@ -98,14 +98,8 @@ const DriverDashboard = () => {
         catch (e) { console.error('Attachment link error:', e); }
       }
 
-      await notifyAdmins({
-        title: 'Trip Completed — Review Required',
-        message: `${profile?.full_name || 'A driver'} has completed the trip for request ${currentTrip.request_number || ''} and it is awaiting your review.`,
-        type: 'travel_completed',
-        related_request_id: currentTrip.id,
-      });
-
-      toast.success('Trip completed & sent for admin review.');
+      // The server asks the requester to confirm the trip
+      toast.success('Trip completed & sent to the requester to confirm.');
       setShowCompletionForm(null);
       setLoading(true);
       fetchDriverData();
@@ -165,7 +159,7 @@ const DriverDashboard = () => {
         <div className="grid grid-cols-3 gap-3 mb-6">
           {[
             { icon: Route, label: 'Active', value: stats.active, color: 'text-blue-600', bg: 'bg-blue-50', border: 'border-blue-100' },
-            { icon: Clock3, label: 'Pending Review', value: stats.pending, color: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-100' },
+            { icon: Clock3, label: 'Awaiting Confirmation', value: stats.pending, color: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-100' },
             { icon: FileCheck2, label: 'Completed', value: stats.completed, color: 'text-green-600', bg: 'bg-green-50', border: 'border-green-100' },
           ].map(({ icon: Icon, label, value, color, bg, border }) => (
             <div key={label} className={`${bg} border ${border} rounded-xl p-4`}>

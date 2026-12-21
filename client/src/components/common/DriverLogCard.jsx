@@ -14,7 +14,7 @@ const Item = ({ icon: Icon, label, children }) => (
 
 /** The driver's report for a finished trip. Renders nothing until there is one. */
 const DriverLogCard = ({ request }) => {
-  const finished = ['travel_completed', 'completed'].includes(request?.current_status);
+  const finished = ['travel_completed', 'trip_disputed', 'completed'].includes(request?.current_status);
   const log = getDriverLog(request);
   const hasMeter = request?.opening_meter != null && request?.closing_meter != null;
   if (!finished || (!log && !hasMeter)) return null;

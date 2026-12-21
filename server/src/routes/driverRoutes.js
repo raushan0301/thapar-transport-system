@@ -6,6 +6,8 @@ const logger = require('../utils/logger');
 
 const TRIP_FIELDS = '*, user:users!transport_requests_user_id_fkey(full_name, email, phone, department, designation)';
 
+const { notifyTripFinished } = require('../utils/tripCompletion');
+
 const toNumber = (value) => {
     const number = parseFloat(value);
     return Number.isFinite(number) ? number : null;
@@ -109,7 +111,6 @@ router.post('/complete-trip', async (req, res) => {
     try {
         const { 
             request_id, 
-            driver_id,
             opening_meter,
             closing_meter,
             fuel_consumed,
@@ -140,6 +141,10 @@ router.post('/complete-trip', async (req, res) => {
             if (!callerDriver || trip.driver_id !== callerDriver.id) {
                 return res.status(403).json({ success: false, message: 'Unauthorized to complete this trip' });
             }
+        }
+
+        if (trip.current_status !== 'vehicle_assigned') {
+            return res.status(409).json({ success: false, message: 'This trip has already been finished' });
         }
 
         // 2. Update trip status and meter readings
@@ -175,18 +180,13 @@ router.post('/complete-trip', async (req, res) => {
 
         let tripResult = updatedData?.[0] || trip;
 
-        // 4. Free up driver and vehicle
-        if (driver_id) {
-            await db.from('drivers').update({ is_available: true, assigned_vehicle_id: null }).eq('id', driver_id);
-            const vehicleId = tripResult?.vehicle_id;
-            if (vehicleId) {
-                await db.from('vehicles').update({ is_available: true }).eq('id', vehicleId);
-            }
-        }
+        // 4. The driver and vehicle stay busy until the requester confirms the trip.
+        //    Ask the requester to review it.
+        await notifyTripFinished(db, tripResult);
 
         res.json({ 
             success: true, 
-            message: 'Trip details logged successfully. Sent for admin review.',
+            message: 'Trip details logged successfully. Sent to the requester to confirm.',
             trip: tripResult
         });
     } catch (err) {

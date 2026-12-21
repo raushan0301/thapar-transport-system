@@ -10,6 +10,7 @@ import { formatDate, formatDateTime } from '../../utils/helpers';
 import { ArrowLeft, User, MapPin, Calendar, Users, Car, Info, Clock, CheckCircle2, Edit, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
 import RequestActions from '../../components/requests/RequestActions';
+import TripReview from '../../components/requests/TripReview';
 import api from '../../services/api';
 import DriverLogCard from '../../components/common/DriverLogCard';
 import { stripDriverLog } from '../../utils/driverLog';
@@ -150,6 +151,9 @@ const RequestDetails = () => {
 
         {/* Dynamic Action Buttons for Assigned Reviewers */}
         <RequestActions request={request} onActionComplete={fetchRequestDetails} />
+
+        {/* The requester confirms the trip once the driver has finished it */}
+        <TripReview request={request} userId={user?.id} onDone={fetchRequestDetails} />
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Main Details */}

@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { linkAttachment } from '../../services/cloudinaryService';
 import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverService';
-import { notifyAdmins } from '../../services/requestService';
 import TripCompletionModal from '../../components/forms/TripCompletionModal';
 import toast from 'react-hot-toast';
 
@@ -23,7 +22,8 @@ const fmtDate = (d) => {
 const StatusBadge = ({ status }) => {
   const cfg = {
     vehicle_assigned: { label: 'Active Trip', cls: 'bg-blue-50 text-blue-700 border-blue-200', dot: 'animate-pulse bg-blue-500' },
-    travel_completed: { label: 'Pending Review', cls: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
+    travel_completed: { label: 'Awaiting Requester', cls: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
+    trip_disputed:    { label: 'Under Office Review', cls: 'bg-red-50 text-red-700 border-red-200', dot: 'bg-red-500' },
     completed:        { label: 'Completed', cls: 'bg-green-50 text-green-700 border-green-200', dot: 'bg-green-500' },
   };
   const c = cfg[status] || { label: status?.replace(/_/g, ' ') || 'Unknown', cls: 'bg-gray-100 text-gray-600 border-gray-200', dot: 'bg-gray-400' };
@@ -37,7 +37,7 @@ const StatusBadge = ({ status }) => {
 
 const TripCard = ({ trip, idx, setShowCompletionForm, actionLoading }) => {
   const isActive = trip.current_status === 'vehicle_assigned';
-  const isReview = trip.current_status === 'travel_completed';
+  const isReview = ['travel_completed', 'trip_disputed'].includes(trip.current_status);
   const isDone   = trip.current_status === 'completed';
   const requester = trip.user || {};
 
@@ -202,14 +202,8 @@ const MyAssignments = () => {
         catch (e) { console.error('Attachment link error:', e); }
       }
 
-      await notifyAdmins({
-        title: 'Trip Completed — Review Required',
-        message: `${profile?.full_name || 'A driver'} has completed the trip for request ${selectedTripForCompletion.request_number || ''} and it is awaiting your review.`,
-        type: 'travel_completed',
-        related_request_id: requestId,
-      });
-
-      toast.success('Trip completed! Sent for admin review.');
+      // The server asks the requester to confirm the trip
+      toast.success('Trip completed! Sent to the requester to confirm.');
       setSelectedTripForCompletion(null);
       setLoading(true);
       fetchDriverData();
@@ -229,14 +223,14 @@ const MyAssignments = () => {
     const matchStatus =
       statusFilter === 'all' ||
       (statusFilter === 'active' && a.current_status === 'vehicle_assigned') ||
-      (statusFilter === 'review' && a.current_status === 'travel_completed') ||
+      (statusFilter === 'review' && ['travel_completed', 'trip_disputed'].includes(a.current_status)) ||
       (statusFilter === 'done'   && a.current_status === 'completed');
     return matchSearch && matchStatus;
   });
 
   const counts = {
     active: assignments.filter(a => a.current_status === 'vehicle_assigned').length,
-    review: assignments.filter(a => a.current_status === 'travel_completed').length,
+    review: assignments.filter(a => ['travel_completed', 'trip_disputed'].includes(a.current_status)).length,
     done:   assignments.filter(a => a.current_status === 'completed').length,
   };
 

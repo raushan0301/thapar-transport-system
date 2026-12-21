@@ -15,6 +15,7 @@ export const REQUEST_STATUS = {
   APPROVED_AWAITING_VEHICLE: 'approved_awaiting_vehicle',
   VEHICLE_ASSIGNED: 'vehicle_assigned',
   TRAVEL_COMPLETED: 'travel_completed',
+  TRIP_DISPUTED: 'trip_disputed',
   CLOSED: 'closed',
   REJECTED: 'rejected',
 };
@@ -26,7 +27,8 @@ export const STATUS_LABELS = {
   pending_registrar: 'Pending Registrar Approval',
   approved_awaiting_vehicle: 'Approved - Awaiting Vehicle',
   vehicle_assigned: 'Vehicle Assigned',
-  travel_completed: 'Travel Completed',
+  travel_completed: 'Awaiting Requester Confirmation',
+  trip_disputed: 'Problem Reported',
   closed: 'Closed',
   rejected: 'Rejected',
 };

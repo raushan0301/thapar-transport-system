@@ -100,9 +100,15 @@ export const StatusBadge = ({ status }) => {
       dot: true
     },
     travel_completed: {
-      variant: 'success',
-      label: 'Travel Completed',
-      dot: false
+      variant: 'warning',
+      label: 'Awaiting Requester Confirmation',
+      dot: true,
+      pulse: true
+    },
+    trip_disputed: {
+      variant: 'danger',
+      label: 'Problem Reported',
+      dot: true
     },
     closed: {
       variant: 'default',

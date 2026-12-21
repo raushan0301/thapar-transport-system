@@ -51,7 +51,7 @@ const Sidebar = ({ isOpen, onClose }) => {
 
         if (profile.role === ROLES.ADMIN) {
           const { count: vehicleCount } = await supabase.from('transport_requests').select('*', { count: 'exact', head: true }).eq('current_status', 'approved_awaiting_vehicle');
-          const { count: travelCount } = await supabase.from('transport_requests').select('*', { count: 'exact', head: true }).in('current_status', ['vehicle_assigned', 'travel_completed']);
+          const { count: travelCount } = await supabase.from('transport_requests').select('*', { count: 'exact', head: true }).in('current_status', ['vehicle_assigned', 'trip_disputed']);
           
           setCounts(prev => ({
             ...prev,
