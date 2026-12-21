@@ -4,9 +4,12 @@ import 'leaflet/dist/leaflet.css';
 // Free OpenStreetMap-based map tiles (CARTO "Voyager": clean, ride-app look).
 // Change REACT_APP_MAP_TILES to switch provider (for example Amazon Location on AWS).
 export const TILE_URL = process.env.REACT_APP_MAP_TILES
-  || 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+  // Standard OpenStreetMap tiles: free, no key, fine for this app's traffic.
+  // (CARTO's free tiles now need an API key.) Set REACT_APP_MAP_TILES to use another
+  // provider or self-hosted tiles, for example after the move to AWS.
+  || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 export const TILE_ATTRIBUTION = process.env.REACT_APP_MAP_ATTRIBUTION
-  || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+  || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 // Thapar Institute, Patiala: where maps open when there is nothing to show yet
 export const DEFAULT_CENTER = [30.3545, 76.3658];

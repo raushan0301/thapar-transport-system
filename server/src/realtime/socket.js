@@ -56,23 +56,38 @@ const init = (httpServer, allowedOrigins) => {
     io.on('connection', (socket) => {
         const profile = socket.data.profile;
 
-        socket.on('watch-trip', async (requestId, reply = () => {}) => {
+        // Runs a handler safely. Messages come from browsers, so they may be in any shape:
+        // the reply callback is whichever argument is a function, if any, and an error
+        // inside a handler must never stop the server.
+        const on = (event, handler) => socket.on(event, async (...args) => {
+            const callback = args.find((a) => typeof a === 'function');
+            let replied = false;
+            const reply = (value) => {
+                if (replied || !callback) return;
+                replied = true;
+                try { callback(value); } catch { /* the browser went away */ }
+            };
             try {
-                if (typeof requestId !== 'string' || !UUID.test(requestId)) return reply({ ok: false, message: 'Unknown trip' });
-                if (!(await canWatchTrip(profile, requestId))) return reply({ ok: false, message: 'Not allowed' });
-                socket.join(`trip:${requestId}`);
-                reply({ ok: true });
+                await handler(args.filter((a) => typeof a !== 'function'), reply);
             } catch (err) {
-                reply({ ok: false, message: 'Could not watch this trip' });
+                logger.error(`Live tracking ${event} failed:`, err.message || err);
+                reply({ ok: false, message: 'Something went wrong' });
             }
         });
 
-        socket.on('unwatch-trip', (requestId) => {
+        on('watch-trip', async ([requestId], reply) => {
+            if (typeof requestId !== 'string' || !UUID.test(requestId)) return reply({ ok: false, message: 'Unknown trip' });
+            if (!(await canWatchTrip(profile, requestId))) return reply({ ok: false, message: 'Not allowed' });
+            socket.join(`trip:${requestId}`);
+            reply({ ok: true });
+        });
+
+        on('unwatch-trip', ([requestId]) => {
             if (typeof requestId === 'string') socket.leave(`trip:${requestId}`);
         });
 
-        socket.on('watch-fleet', (reply = () => {}) => {
-            if (profile.role !== 'admin') return reply({ ok: false, message: 'Admins only' });
+        on('watch-fleet', (_args, reply) => {
+            if (profile?.role !== 'admin') return reply({ ok: false, message: 'Admins only' });
             socket.join('fleet');
             reply({ ok: true });
         });
