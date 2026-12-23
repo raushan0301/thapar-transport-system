@@ -43,7 +43,9 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
   const [recenter, setRecenter] = useState(0);
   const [live, setLive] = useState(false);
   const [error, setError] = useState(null);
+  const [shared, setShared] = useState(null); // set when this request rides on a shared trip
   const [, tick] = useState(0);
+  const sharedRef = useRef(null);
   const routeFor = useRef({ at: 0, from: null, to: null });
   const lastAt = useRef(null);
   const statusRef = useRef(null);
@@ -58,6 +60,10 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
       const res = await fetchTripTracking(requestId, after);
       setTrip(res.trip);
       setState(res.state);
+      setShared(res.shared || null);
+      sharedRef.current = res.shared || null;
+      // Before their own pickup a passenger sees only where the car is now
+      if (res.shared && !res.points?.length) setPoints(res.last_point ? [res.last_point] : []);
       if (statusRef.current && statusRef.current !== res.trip.current_status) onStatusChangeRef.current?.();
       statusRef.current = res.trip.current_status;
       if (res.points?.length) {
@@ -81,14 +87,20 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
     const watch = () => socket.emit('watch-trip', requestId, (r) => setLive(!!r?.ok));
     const onLocation = (p) => {
       if (p.request_id !== requestId) return;
-      setPoints((prev) => (prev.some((x) => x.recorded_at === p.recorded_at) ? prev : [...prev, p]));
+      const waitingForPickup = sharedRef.current && sharedRef.current.my_leg?.status === 'planned';
+      setPoints((prev) => {
+        if (waitingForPickup) return [p];
+        return prev.some((x) => x.recorded_at === p.recorded_at) ? prev : [...prev, p];
+      });
       lastAt.current = p.recorded_at;
     };
     const onState = (s) => {
       if (s.request_id !== requestId) return;
+      if (s.trip_id) { load(); return; } // shared trip: the server works out this passenger's state
       setState(s.state);
       if (s.current_status !== statusRef.current) load(lastAt.current); // started or finished
     };
+    const onStops = (s) => { if (s.request_id === requestId) load(); }; // picked up, dropped, re-planned
     const onConnect = () => { watch(); load(lastAt.current); }; // catch up on missed points
     const onDisconnect = () => setLive(false);
 
@@ -96,9 +108,14 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
     socket.on('disconnect', onDisconnect);
     socket.on('location', onLocation);
     socket.on('trip-state', onState);
+    socket.on('trip-stops', onStops);
     if (socket.connected) watch();
 
-    const poll = setInterval(() => { if (!socket.connected) load(lastAt.current); }, POLL_MS);
+    // Shared trips: refresh now and then for the ETA through the other stops
+    const poll = setInterval(() => {
+      if (!socket.connected) load(sharedRef.current ? undefined : lastAt.current);
+      else if (sharedRef.current) load();
+    }, POLL_MS * 3);
     const clock = setInterval(() => tick((n) => n + 1), 10000);
     return () => {
       socket.emit('unwatch-trip', requestId);
@@ -106,6 +123,7 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
       socket.off('disconnect', onDisconnect);
       socket.off('location', onLocation);
       socket.off('trip-state', onState);
+      socket.off('trip-stops', onStops);
       releaseLive();
       clearInterval(poll);
       clearInterval(clock);
@@ -114,7 +132,7 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
 
   const pickup = trip?.pickup;
   const destination = trip?.destination;
-  const started = trip?.current_status === 'in_progress';
+  const started = shared ? shared.my_leg?.status === 'aboard' : trip?.current_status === 'in_progress';
   const target = started ? destination : pickup;
 
   // Road route from the car to where it is going (or pickup to destination before any GPS)
@@ -154,6 +172,8 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
   const heading = state === 'waiting'
     ? `Live tracking starts at ${trip.opens_at ? new Date(trip.opens_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'trip time'}`
     : started ? 'Heading to destination' : 'Driver heading to pickup';
+  const sharedLine = shared && `${shared.trip_number} · ${shared.vehicle?.vehicle_number || ''} · ${shared.driver?.full_name || ''}${shared.others ? ` · shared with ${shared.others} other${shared.others === 1 ? '' : 's'}` : ''}`;
+  const etaSeconds = shared ? shared.eta?.seconds : (route?.fromCar ? route.duration_s : null);
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
@@ -163,6 +183,7 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
           <div>
             <h2 className="text-lg font-bold text-gray-900">Live Trip</h2>
             <p className="text-xs text-gray-500">{heading}</p>
+            {sharedLine && <p className="text-xs text-blue-700 font-semibold">{sharedLine}</p>}
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -200,11 +221,20 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
       <div className="grid grid-cols-3 divide-x divide-gray-100 text-center">
         <div className="p-3">
           <p className="text-[10px] font-bold text-gray-400 uppercase">{started ? 'ETA to destination' : 'ETA to pickup'}</p>
-          <p className="text-lg font-black text-gray-900">{route?.fromCar ? formatEta(route.duration_s) : '—'}</p>
+          <p className="text-lg font-black text-gray-900">{etaSeconds != null ? formatEta(etaSeconds) : '—'}</p>
         </div>
         <div className="p-3">
-          <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center justify-center gap-1"><RouteIcon className="w-3 h-3" /> Distance left</p>
-          <p className="text-lg font-black text-gray-900">{route?.fromCar ? formatKm(route.distance_m) : '—'}</p>
+          {shared && shared.stops_before > 0 ? (
+            <>
+              <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center justify-center gap-1"><RouteIcon className="w-3 h-3" /> Stops before yours</p>
+              <p className="text-lg font-black text-gray-900">{shared.stops_before}</p>
+            </>
+          ) : (
+            <>
+              <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center justify-center gap-1"><RouteIcon className="w-3 h-3" /> Distance left</p>
+              <p className="text-lg font-black text-gray-900">{route?.fromCar ? formatKm(route.distance_m) : '—'}</p>
+            </>
+          )}
         </div>
         <div className="p-3">
           <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center justify-center gap-1"><Clock className="w-3 h-3" /> Last update</p>

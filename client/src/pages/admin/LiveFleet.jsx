@@ -109,7 +109,8 @@ const LiveFleet = () => {
   const load = useCallback(async () => {
     try {
       const res = await fetchFleet();
-      setTrips(res.trips || []);
+      // A shared trip is one car with several passengers: keyed "trip:<id>"
+      setTrips((res.trips || []).map((t) => (t.trip_id ? { ...t, request_id: `trip:${t.trip_id}` } : t)));
     } catch (err) {
       toast.error(err.message || 'Could not load the fleet');
     } finally {
@@ -121,11 +122,14 @@ const LiveFleet = () => {
     load();
     const socket = connectLive();
     const watch = () => socket.emit('watch-fleet');
-    const onLocation = (p) => setTrips((prev) => {
+    const keyOf = (m) => (m.trip_id ? `trip:${m.trip_id}` : m.request_id);
+    const onLocation = (raw) => setTrips((prev) => {
+      const p = { ...raw, request_id: keyOf(raw) };
       if (!prev.some((t) => t.request_id === p.request_id)) { load(); return prev; } // a new trip appeared
       return prev.map((t) => (t.request_id === p.request_id ? { ...t, last_point: p } : t));
     });
-    const onState = (s) => {
+    const onState = (raw) => {
+      const s = { ...raw, request_id: keyOf(raw), current_status: raw.trip_id ? (raw.trip_status === 'in_progress' ? 'in_progress' : raw.trip_status ? 'vehicle_assigned' : null) : raw.current_status };
       setTrips((prev) => prev.map((t) => (t.request_id === s.request_id ? { ...t, state: s.state, current_status: s.current_status || t.current_status } : t)));
       if (s.state === 'ended' || !s.current_status) load(); // finished or cancelled: refresh the list
     };
@@ -231,11 +235,21 @@ const LiveFleet = () => {
                         )}
                         {selected === t.request_id && (
                           <div className="mt-3 text-xs text-gray-600 space-y-1">
-                            <p>Requester: <b>{t.requester?.full_name || '—'}</b>{t.requester?.phone ? ` · ${t.requester.phone}` : ''}</p>
+                            {t.shared ? (
+                              <ul className="space-y-0.5">
+                                {t.passengers.map((p, i) => (
+                                  <li key={i}><b>{p.name || '—'}</b> · {p.request_number} · {p.leg === 'return' ? 'return' : 'outward'} · {p.status.replace('_', ' ')}</li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <p>Requester: <b>{t.requester?.full_name || '—'}</b>{t.requester?.phone ? ` · ${t.requester.phone}` : ''}</p>
+                            )}
                             <p>Trip time: {t.date_of_visit} {String(t.time_of_visit || '').slice(0, 5)}</p>
-                            <Link to={`/request/${t.request_id}`} className="inline-flex items-center gap-1 text-blue-600 font-bold">
-                              Open trip <ExternalLink className="w-3 h-3" />
-                            </Link>
+                            {!t.shared && (
+                              <Link to={`/request/${t.request_id}`} className="inline-flex items-center gap-1 text-blue-600 font-bold">
+                                Open trip <ExternalLink className="w-3 h-3" />
+                              </Link>
+                            )}
                           </div>
                         )}
                       </button>

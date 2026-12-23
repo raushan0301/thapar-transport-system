@@ -15,6 +15,7 @@ import toast from 'react-hot-toast';
 import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverService';
 import { stripDriverLog } from '../../utils/driverLog';
 import DriverTripModal from '../../components/driver/DriverTripModal';
+import SharedTripList from '../../components/driver/SharedTripList';
 
 const fmtDate = (d) => {
   if (!d) return '—';
@@ -47,7 +48,8 @@ const DriverDashboard = () => {
   const [showCompletionForm, setShowCompletionForm] = useState(null);
 
   const driverRecord = data?.driver;
-  const allTrips = data?.trips || [];
+  // Requests on a shared trip (or with a return) are run from the trip's stop list
+  const allTrips = (data?.trips || []).filter((t) => !(t.in_shared_trip && ['vehicle_assigned', 'in_progress'].includes(t.current_status)));
   const withStatus = (status) => allTrips.filter(t => t.current_status === status);
   // A trip that has started comes first, then the next one to start
   const currentTrip = allTrips.find(t => t.current_status === 'in_progress')
@@ -107,6 +109,8 @@ const DriverDashboard = () => {
             <span className="hidden sm:inline">Refresh</span>
           </button>
         </div>
+
+        <SharedTripList onChanged={fetchDriverData} />
 
         {/* Unlinked warning */}
         {!driverRecord && (

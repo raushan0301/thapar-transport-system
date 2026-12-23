@@ -15,6 +15,7 @@ import { FileText, Send, Calendar, MapPin, Users, Info, User, Phone, Clock, Aler
 import toast from 'react-hot-toast';
 import { ROLES, firstStatusFor } from '../../utils/constants';
 import TripLocationPicker from '../../components/maps/TripLocationPicker';
+import JourneyOptions, { emptyJourney, journeyToFields, validateJourney } from '../../components/requests/JourneyOptions';
 import { pinsToFields } from '../../utils/tripPins';
 
 const NewRequest = () => {
@@ -27,6 +28,7 @@ const NewRequest = () => {
   const [uploadedFiles, setUploadedFiles] = useState([]);
   // Pickup and destination pins on the map
   const [pins, setPins] = useState({ pickup: null, destination: null });
+  const [journey, setJourney] = useState(emptyJourney);
   const [formData, setFormData] = useState({
     department: profile?.department || '',
     designation: profile?.designation || '',
@@ -91,6 +93,7 @@ const NewRequest = () => {
 
     if (!pins.pickup) validationErrors.pickup = 'Set the pickup point on the map';
     if (!pins.destination) validationErrors.destination = 'Set the destination on the map';
+    Object.assign(validationErrors, validateJourney(journey, formData.date_of_visit, formData.time_of_visit));
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
@@ -115,6 +118,7 @@ const NewRequest = () => {
         current_status: firstStatusFor(profile?.role),
         is_editable: true,
         ...pinsToFields(pins),
+        ...journeyToFields(journey),
       };
 
       const { data: request, error } = await createRequest(requestData);
@@ -190,6 +194,17 @@ const NewRequest = () => {
                       setErrors((prev) => ({ ...prev, pickup: '', destination: '' }));
                     }}
                     errors={{ pickup: errors.pickup, destination: errors.destination }}
+                  />
+                </div>
+
+                {/* Return journey and sharing */}
+                <div className="mt-6">
+                  <JourneyOptions
+                    value={journey}
+                    onChange={(next) => { setJourney(next); setErrors((prev) => ({ ...prev, return_date: '', return_time: '' })); }}
+                    errors={{ return_date: errors.return_date, return_time: errors.return_time }}
+                    outDate={formData.date_of_visit}
+                    destination={pins.destination}
                   />
                 </div>
 

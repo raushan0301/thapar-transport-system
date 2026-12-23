@@ -27,7 +27,7 @@ export const shrinkPhoto = (file) => new Promise((resolve) => {
 });
 
 // Calls a driver route on the server. `fields` may include File values (sent as a form).
-const send = async (method, path, fields) => {
+export const send = async (method, path, fields) => {
   const { data: { session } } = await supabase.auth.getSession();
   const headers = session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {};
   let body;

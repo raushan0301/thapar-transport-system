@@ -10,6 +10,7 @@ const driverRoutes = require('./driverRoutes');
 const requestRoutes = require('./requestRoutes');
 const trackingRoutes = require('./trackingRoutes');
 const mapsRoutes = require('./mapsRoutes');
+const tripRoutes = require('./tripRoutes');
 
 // Health check
 router.get('/health', (req, res) => {
@@ -31,5 +32,6 @@ router.use('/driver', verifyToken, driverRoutes);
 router.use('/requests', verifyToken, requestRoutes);
 router.use('/tracking', verifyToken, trackingRoutes);
 router.use('/maps', verifyToken, mapsRoutes);
+router.use('/trips', verifyToken, tripRoutes);
 
 module.exports = router;

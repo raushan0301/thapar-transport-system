@@ -12,6 +12,7 @@ import toast from 'react-hot-toast';
 import { firstStatusFor } from '../../utils/constants';
 import TripLocationPicker from '../../components/maps/TripLocationPicker';
 import { pinsToFields, fieldsToPins } from '../../utils/tripPins';
+import JourneyOptions, { emptyJourney, journeyToFields, fieldsToJourney, validateJourney } from '../../components/requests/JourneyOptions';
 import { stripDriverLog } from '../../utils/driverLog';
 
 const EditRequest = () => {
@@ -35,6 +36,8 @@ const EditRequest = () => {
     });
     const [attachments, setAttachments] = useState([]);
     const [pins, setPins] = useState({ pickup: null, destination: null });
+    const [journey, setJourney] = useState(emptyJourney);
+    const [journeyErrors, setJourneyErrors] = useState({});
     const [pinErrors, setPinErrors] = useState({});
 
     useEffect(() => {
@@ -69,6 +72,7 @@ const EditRequest = () => {
             setRequest(data);
             setAttachments(data.attachments || []);
             setPins(fieldsToPins(data));
+            setJourney(fieldsToJourney(data));
 
             const savedPurpose = stripDriverLog(data.purpose);
             const cleanPurpose = savedPurpose.split('\n\n[Guest Details]:')[0].split('\n\n[Special Requirements]:')[0] || '';
@@ -116,6 +120,13 @@ const EditRequest = () => {
             return;
         }
 
+        const jErrors = validateJourney(journey, formData.date_of_visit, formData.time_of_visit);
+        if (Object.keys(jErrors).length) {
+            setJourneyErrors(jErrors);
+            toast.error('Please fix the return journey');
+            return;
+        }
+
         setSaving(true);
         try {
 
@@ -129,6 +140,7 @@ const EditRequest = () => {
                 time_of_visit: formData.time_of_visit || null,
                 number_of_persons: formData.number_of_persons ? parseInt(formData.number_of_persons) : null,
                 ...pinsToFields(pins),
+                ...journeyToFields(journey),
                 updated_at: new Date().toISOString(),
             };
 
@@ -254,6 +266,15 @@ const EditRequest = () => {
                                     value={pins}
                                     onChange={(next) => { setPins(next); setPinErrors({}); }}
                                     errors={pinErrors}
+                                />
+
+                                {/* Return journey and sharing */}
+                                <JourneyOptions
+                                    value={journey}
+                                    onChange={(next) => { setJourney(next); setJourneyErrors({}); }}
+                                    errors={journeyErrors}
+                                    outDate={formData.date_of_visit}
+                                    destination={pins.destination}
                                 />
 
                                 {/* Date and Time */}

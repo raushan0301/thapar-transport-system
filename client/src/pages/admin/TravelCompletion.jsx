@@ -19,6 +19,9 @@ const TravelCompletion = () => {
   const [showModal, setShowModal] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [completing, setCompleting] = useState(false);
+  // Set when the request rode on a shared trip (or a trip with a return): its distance is
+  // this passenger's share, not a meter reading of its own
+  const [sharedLegs, setSharedLegs] = useState(null);
 
   const [formData, setFormData] = useState({
     opening_meter: '',
@@ -79,9 +82,14 @@ const TravelCompletion = () => {
       const { data: settings } = await supabase.from('rate_settings').select('per_km_rate').limit(1).maybeSingle();
       rate = settings?.per_km_rate ?? '';
     }
+    const { data: legs } = await supabase.from('trip_legs')
+      .select('leg, status, billed_km, trip:trips(trip_number, opening_meter, closing_meter, meter_km, loaded_km)')
+      .eq('request_id', request.id).neq('status', 'cancelled');
+    const onTrip = legs?.length ? legs : null;
+    setSharedLegs(onTrip);
     setFormData({
-      opening_meter: request.opening_meter || '',
-      closing_meter: request.closing_meter || '',
+      opening_meter: onTrip ? '0' : (request.opening_meter || ''),
+      closing_meter: onTrip ? String(request.total_distance ?? '') : (request.closing_meter || ''),
       rate_per_km: rate,
       trip_type: request.trip_type || 'official'
     });
@@ -156,8 +164,10 @@ const TravelCompletion = () => {
       const { error: updateError } = await supabase
         .from('transport_requests')
         .update({
-          opening_meter: parseInt(formData.opening_meter),
-          closing_meter: parseInt(formData.closing_meter),
+          ...(sharedLegs ? {} : {
+            opening_meter: parseInt(formData.opening_meter),
+            closing_meter: parseInt(formData.closing_meter),
+          }),
           total_distance: distance,
           rate_per_km: parseFloat(formData.rate_per_km),
           total_amount: amount,
@@ -454,7 +464,19 @@ const TravelCompletion = () => {
 
               {/* Completion Form */}
               <div className="space-y-4">
-                <div>
+                {sharedLegs && (
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-900 space-y-1">
+                    <p className="font-semibold">This passenger rode on a planned trip. The meter belongs to the whole car.</p>
+                    {sharedLegs.map((l, i) => (
+                      <p key={i}>
+                        {l.leg === 'return' ? 'Return' : 'Outward'} on {l.trip?.trip_number}: car meter {l.trip?.opening_meter ?? '—'} → {l.trip?.closing_meter ?? '—'}
+                        {' '}({l.trip?.meter_km ?? '—'} km, {l.trip?.loaded_km ?? '—'} km with passengers) · this passenger's share {l.billed_km ?? '—'} km
+                        {l.status === 'no_show' ? ' (no-show)' : ''}
+                      </p>
+                    ))}
+                  </div>
+                )}
+                <div className={sharedLegs ? 'hidden' : ''}>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Opening Meter Reading (km) <span className="text-red-500">*</span>
                   </label>
@@ -473,7 +495,7 @@ const TravelCompletion = () => {
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Closing Meter Reading (km) <span className="text-red-500">*</span>
+                    {sharedLegs ? "Distance billed to this passenger (km)" : 'Closing Meter Reading (km)'} <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="number"

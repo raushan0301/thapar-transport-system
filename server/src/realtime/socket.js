@@ -112,4 +112,28 @@ const emitTripState = (requestId, state, currentStatus) => {
     });
 };
 
-module.exports = { init, emitLocation, emitTripState };
+/**
+ * A shared trip's newest point: each passenger's request room gets it under their own
+ * request id; the fleet map gets it once, under the trip id.
+ */
+const emitSharedLocation = (tripId, requestIds, point) => {
+    if (!io || !point) return;
+    requestIds.forEach((id) => io.to(`trip:${id}`).emit('location', { request_id: id, trip_id: tripId, ...point }));
+    io.to('fleet').emit('location', { request_id: null, trip_id: tripId, ...point });
+};
+
+/** A shared trip's live state, to each passenger and the fleet map. */
+const emitSharedState = (tripId, requestIds, state, tripStatus) => {
+    if (!io) return;
+    requestIds.forEach((id) => io.to(`trip:${id}`).emit('trip-state', { request_id: id, trip_id: tripId, state, current_status: null }));
+    io.to('fleet').emit('trip-state', { request_id: null, trip_id: tripId, state, trip_status: tripStatus });
+};
+
+/** Tells a passenger's map that their stops changed (picked up, dropped, re-planned). */
+const emitStops = (tripId, requestIds) => {
+    if (!io) return;
+    requestIds.forEach((id) => io.to(`trip:${id}`).emit('trip-stops', { request_id: id, trip_id: tripId }));
+    io.to('fleet').emit('trip-stops', { request_id: null, trip_id: tripId });
+};
+
+module.exports = { init, emitLocation, emitTripState, emitSharedLocation, emitSharedState, emitStops };

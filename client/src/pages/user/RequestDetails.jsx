@@ -11,6 +11,7 @@ import { ArrowLeft, User, MapPin, Calendar, Users, Car, Info, Clock, CheckCircle
 import toast from 'react-hot-toast';
 import RequestActions from '../../components/requests/RequestActions';
 import TripReview from '../../components/requests/TripReview';
+import JourneyCard from '../../components/requests/JourneyCard';
 import TripOtpCard from '../../components/requests/TripOtpCard';
 import TripMapSection from '../../components/maps/TripMapSection';
 import api from '../../services/api';
@@ -156,6 +157,9 @@ const RequestDetails = () => {
 
         {/* The requester confirms the trip once the driver has finished it */}
         <TripReview request={request} userId={user?.id} onDone={fetchRequestDetails} />
+
+        {/* One way or return, sharing, and the planned trips */}
+        <JourneyCard request={request} userId={user?.id} />
 
         {/* The requester gives this OTP to the driver to start the trip */}
         <TripOtpCard request={request} userId={user?.id} />

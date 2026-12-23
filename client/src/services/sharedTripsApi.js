@@ -1,0 +1,51 @@
+import { send } from './tripService';
+
+// Shared trips and return journeys, all through our server (see server/src/routes/tripRoutes.js)
+
+// ── Transport Office ───────────────────────────────────────────────────────
+export const fetchOpenJourneys = () => send('GET', '/trips/open');
+export const planSharedTrip = (legs, { order, vehicleId } = {}) =>
+  send('POST', '/trips/plan', { legs, order, vehicle_id: vehicleId }).then((d) => d);
+export const createSharedTrip = ({ legs, order, vehicleId, driverId }) =>
+  send('POST', '/trips', { legs, order, vehicle_id: vehicleId, driver_id: driverId });
+export const removeTripLeg = (tripId, legId, reason) => send('POST', `/trips/${tripId}/remove-leg`, { leg_id: legId, reason });
+export const cancelSharedTrip = (tripId, reason) => send('POST', `/trips/${tripId}/cancel`, { reason });
+export const fetchSharedTrip = (tripId) => send('GET', `/trips/${tripId}`).then((d) => d.trip);
+
+// ── Driver ─────────────────────────────────────────────────────────────────
+export const fetchMySharedTrips = () => send('GET', '/trips/mine').then((d) => d.trips || []);
+export const startSharedTrip = (tripId, { openingMeter, photo }) =>
+  send('POST', `/trips/${tripId}/start`, { opening_meter: openingMeter, photo });
+export const pickUpAtStop = (tripId, stopId, otp) => send('POST', `/trips/${tripId}/stops/${stopId}/pickup`, { otp });
+export const markNoShow = (tripId, stopId, note) => send('POST', `/trips/${tripId}/stops/${stopId}/no-show`, { note });
+export const dropAtStop = (tripId, stopId) => send('POST', `/trips/${tripId}/stops/${stopId}/drop`, {});
+export const addSharedTripExpense = (tripId, expense) => send('POST', `/trips/${tripId}/expense`, expense);
+export const removeSharedTripExpense = (expenseId) => send('DELETE', `/trips/expense/${expenseId}`);
+export const finishSharedTrip = (tripId, { closingMeter, photo, remarks }) =>
+  send('POST', `/trips/${tripId}/finish`, { closing_meter: closingMeter, photo, remarks });
+
+// ── Requester ──────────────────────────────────────────────────────────────
+export const sendReturnStatus = (requestId, status, minutes) =>
+  send('POST', '/trips/return-status', { request_id: requestId, status, minutes });
+
+// ── Display helpers ────────────────────────────────────────────────────────
+export const IST_TIME = (iso) => (iso
+  ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+  : '—');
+export const IST_DATE_TIME = (iso) => (iso
+  ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+  : '—');
+export const LEG_LABEL = { out: 'Outward', return: 'Return' };
+export const TRIP_STATUS = {
+  planned: { label: 'Planned', cls: 'bg-blue-100 text-blue-800' },
+  in_progress: { label: 'On the road', cls: 'bg-green-100 text-green-800' },
+  completed: { label: 'Finished', cls: 'bg-gray-100 text-gray-700' },
+  cancelled: { label: 'Cancelled', cls: 'bg-red-100 text-red-700' },
+};
+export const LEG_STATUS = {
+  planned: { label: 'Waiting', cls: 'bg-gray-100 text-gray-700' },
+  aboard: { label: 'On board', cls: 'bg-green-100 text-green-800' },
+  dropped: { label: 'Dropped', cls: 'bg-blue-100 text-blue-800' },
+  no_show: { label: 'No-show', cls: 'bg-red-100 text-red-700' },
+  cancelled: { label: 'Removed', cls: 'bg-gray-100 text-gray-500' },
+};

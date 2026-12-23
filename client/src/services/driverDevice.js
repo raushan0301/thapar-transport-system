@@ -1,7 +1,7 @@
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { supabase } from './supabase';
-import { sendPoints } from './trackingApi';
+import { sendPoints, pointsBody } from './trackingApi';
 
 /**
  * Where the driver's location comes from, and how points are uploaded:
@@ -90,7 +90,7 @@ export const uploadPoints = async (requestId, points) => {
   const res = await CapacitorHttp.post({
     url: `${apiBase}/tracking/points`,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
-    data: { request_id: requestId, points },
+    data: pointsBody(requestId, points),
     connectTimeout: 15000,
     readTimeout: 15000,
   });

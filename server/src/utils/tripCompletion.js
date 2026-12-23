@@ -72,7 +72,10 @@ const confirmTrip = async (db, trip) => {
     if (error) throw error;
     if (!data) return null;
 
-    await freeDriverAndVehicle(db, data);
+    // A request on a shared trip: the trip freed its car and driver when it ended
+    const { count: sharedLegs } = await db.from('trip_legs').select('id', { count: 'exact', head: true })
+        .eq('request_id', data.id).neq('status', 'cancelled');
+    if (!sharedLegs) await freeDriverAndVehicle(db, data);
 
     const driverUid = await driverUserId(db, data);
     const admins = await usersWithRole(db, 'admin');

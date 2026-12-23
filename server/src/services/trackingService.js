@@ -161,7 +161,19 @@ const meterMismatch = (gpsKm, meterKm) => {
     return Math.abs(gpsKm - meterKm) / meterKm > TRACKING.MISMATCH_RATIO;
 };
 
+/**
+ * A shared trip in the shape the tracking rules expect: planned = assigned, the trip's
+ * date and first pickup time = the trip time.
+ */
+const tripClock = (trip) => ({
+    current_status: { planned: 'vehicle_assigned', in_progress: 'in_progress' }[trip.status] || 'completed',
+    date_of_visit: trip.trip_date,
+    time_of_visit: trip.start_time,
+    trip_started_at: trip.started_at,
+});
+
 module.exports = {
+    tripClock,
     TRACKING,
     tripTime,
     trackingWindow,

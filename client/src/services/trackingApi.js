@@ -24,7 +24,11 @@ export const fetchTripTracking = (requestId, after) =>
   data(api.get(`/tracking/trips/${requestId}`, { params: after ? { after } : {} }));
 export const fetchFleet = () => data(api.get('/tracking/fleet'));
 export const fetchMySchedule = () => data(api.get('/tracking/my-schedule'));
-export const sendPoints = (requestId, points) => data(api.post('/tracking/points', { request_id: requestId, points }));
+// `key` is a request id, or "trip:<id>" for a shared trip
+export const pointsBody = (key, points) => (String(key).startsWith('trip:')
+  ? { trip_id: String(key).slice(5), points }
+  : { request_id: key, points });
+export const sendPoints = (key, points) => data(api.post('/tracking/points', pointsBody(key, points)));
 export const deleteGpsHistory = (before) => data(api.delete('/tracking/history', { params: { before } }));
 
 // ── Live updates (one shared connection for the whole tab) ─────────────────

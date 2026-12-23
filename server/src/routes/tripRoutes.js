@@ -1,0 +1,718 @@
+/**
+ * Shared trips and return journeys (all signed in):
+ *
+ * Transport Office (Admin):
+ *   GET    /trips/open                   journeys waiting for a car, sharing suggestions, planned trips
+ *   POST   /trips/plan                   best stop order and extra km for chosen journeys (saves nothing)
+ *   POST   /trips                        create a trip: journeys, vehicle, driver, optional stop order
+ *   POST   /trips/:id/remove-leg         take one passenger's journey off a planned trip (split)
+ *   POST   /trips/:id/cancel             cancel a planned trip
+ *
+ * Driver:
+ *   GET    /trips/mine                   my planned and running trips with their stops
+ *   POST   /trips/:id/start              opening meter + photo
+ *   POST   /trips/:id/stops/:stopId/pickup    { otp } passenger's OTP
+ *   POST   /trips/:id/stops/:stopId/no-show   passenger was not there
+ *   POST   /trips/:id/stops/:stopId/drop
+ *   POST   /trips/:id/expense            fuel, parking, toll, other (with receipt)
+ *   DELETE /trips/expense/:expenseId
+ *   POST   /trips/:id/finish             closing meter + photo; bills each passenger
+ *
+ * Everyone on the trip:
+ *   GET    /trips/:id                    the trip (a passenger sees only their own stops)
+ *   POST   /trips/return-status          requester: "Ready" or "Running late" for a return
+ */
+const express = require('express');
+const router = express.Router();
+const { supabaseAdmin } = require('../config/database');
+const { upload } = require('../controllers/uploadController');
+const { uploadFile } = require('../services/cloudinaryService');
+const { fail, checkOtp, readNumber, requirePhoto } = require('../utils/tripHelpers');
+const planner = require('../services/tripPlanner');
+const trips = require('../services/tripService');
+const store = require('../services/trackingStore');
+const { summarise, meterMismatch } = require('../services/trackingService');
+const realtime = require('../realtime/socket');
+const logger = require('../utils/logger');
+
+const db = supabaseAdmin;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NEEDS_CAR = ['pending_vehicle', 'approved_awaiting_vehicle'];
+const ON_THE_WAY = ['vehicle_assigned', 'in_progress'];
+
+const REQUEST_FIELDS = 'id, request_number, user_id, number_of_persons, share_ok, journey, current_status, purpose, place_of_visit, '
+    + 'date_of_visit, time_of_visit, return_date, return_time, return_pickup_address, return_pickup_lat, return_pickup_lng, '
+    + 'pickup_address, pickup_lat, pickup_lng, destination_address, destination_lat, destination_lng, '
+    + 'vehicle_id, driver_id, department, user:users!transport_requests_user_id_fkey(full_name, phone, department)';
+
+const isAdmin = (req) => req.profile?.role === 'admin';
+const isOffice = (req) => ['admin', 'registrar'].includes(req.profile?.role);
+
+const notify = (rows) => (rows.length ? db.from('notifications').insert(rows) : Promise.resolve());
+const adminIds = async () => {
+    const { data } = await db.from('users').select('id').eq('role', 'admin');
+    return (data || []).map((u) => u.id);
+};
+
+// Indian date and time of an instant
+const ist = (iso) => {
+    const d = new Date(new Date(iso).getTime() + 5.5 * 3600 * 1000).toISOString();
+    return { date: d.slice(0, 10), time: d.slice(11, 19), hm: d.slice(11, 16) };
+};
+const when = (iso) => {
+    const { date, hm } = ist(iso);
+    return `${date.split('-').reverse().join('/')} ${hm}`;
+};
+
+const handle = (fn) => async (req, res) => {
+    try {
+        await fn(req, res);
+    } catch (err) {
+        logger.error(`Trips ${req.method} ${req.path} failed:`, err.message || err);
+        if (!res.headersSent) res.status(err.statusCode || 500).json({ success: false, message: err.message });
+    }
+};
+
+// Active (not cancelled) legs of these requests: "requestId:leg" -> leg
+const activeLegs = async (requestIds) => {
+    if (!requestIds.length) return {};
+    const { data, error } = await db.from('trip_legs').select('id, trip_id, request_id, leg, status')
+        .in('request_id', requestIds).neq('status', 'cancelled');
+    if (error) throw error;
+    return Object.fromEntries((data || []).map((l) => [`${l.request_id}:${l.leg}`, l]));
+};
+
+// Each request's journeys that still need a car
+const openLegsOf = (requests, taken) => requests.flatMap((r) => {
+    const legs = planner.legsOfRequest(r);
+    return legs.filter((l) => {
+        if (taken[l.key]) return false;
+        if (l.leg === 'out') return NEEDS_CAR.includes(r.current_status);
+        return [...NEEDS_CAR, ...ON_THE_WAY].includes(r.current_status);
+    });
+});
+
+// The legs of a request list, by key, checked as open; throws a 400 with the reason
+const pickLegs = async (keys) => {
+    if (!Array.isArray(keys) || !keys.length) throw Object.assign(new Error('Choose at least one journey'), { statusCode: 400 });
+    const ids = [...new Set(keys.map((k) => String(k).split(':')[0]))];
+    if (ids.some((id) => !UUID.test(id))) throw Object.assign(new Error('Unknown journey'), { statusCode: 400 });
+    const { data: requests, error } = await db.from('transport_requests').select(REQUEST_FIELDS).in('id', ids);
+    if (error) throw error;
+    const taken = await activeLegs(ids);
+    const byKey = Object.fromEntries(requests.flatMap((r) => planner.legsOfRequest(r).map((l) => [l.key, { leg: l, request: r }])));
+    const picked = keys.map((k) => {
+        const hit = byKey[k];
+        if (!hit) throw Object.assign(new Error('A chosen journey has no pickup and destination pins on the map'), { statusCode: 400 });
+        if (taken[k]) throw Object.assign(new Error(`${hit.request.request_number}: this journey is already on a trip`), { statusCode: 409 });
+        const status = hit.request.current_status;
+        if (hit.leg.leg === 'out' && !NEEDS_CAR.includes(status)) {
+            throw Object.assign(new Error(`${hit.request.request_number} is not waiting for a vehicle`), { statusCode: 409 });
+        }
+        if (hit.leg.leg === 'return') {
+            if (![...NEEDS_CAR, ...ON_THE_WAY].includes(status)) {
+                throw Object.assign(new Error(`${hit.request.request_number} can no longer be given a return`), { statusCode: 409 });
+            }
+            // The outward journey must be on a trip already, or on this one
+            if (!taken[`${hit.request.id}:out`] && !keys.includes(`${hit.request.id}:out`)) {
+                throw Object.assign(new Error(`${hit.request.request_number}: plan the outward journey first`), { statusCode: 409 });
+            }
+        }
+        return hit;
+    });
+    return { legs: picked.map((p) => p.leg), requests: Object.fromEntries(requests.map((r) => [r.id, r])) };
+};
+
+// Most people in the car at once, following the stop order
+const peakSeats = (plan) => {
+    const persons = Object.fromEntries(plan.legs.map((l) => [l.key, l.persons]));
+    let now = 0;
+    let peak = 0;
+    plan.stops.forEach((s) => {
+        now += s.kind === 'pickup' ? persons[s.key] : -persons[s.key];
+        peak = Math.max(peak, now);
+    });
+    return peak;
+};
+
+// Other trips or single assignments the vehicle or driver has on that day
+const busyNotes = async (vehicleId, driverId, date) => {
+    const notes = [];
+    const [{ data: vTrips }, { data: dTrips }] = await Promise.all([
+        db.from('trips').select('trip_number, start_time').eq('vehicle_id', vehicleId).eq('trip_date', date).in('status', ['planned', 'in_progress']),
+        db.from('trips').select('trip_number, start_time').eq('driver_id', driverId).eq('trip_date', date).in('status', ['planned', 'in_progress']),
+    ]);
+    (vTrips || []).forEach((t) => notes.push(`The vehicle is also on ${t.trip_number} at ${t.start_time.slice(0, 5)}`));
+    (dTrips || []).forEach((t) => notes.push(`The driver is also on ${t.trip_number} at ${t.start_time.slice(0, 5)}`));
+    return [...new Set(notes)];
+};
+
+// ─── Transport Office ───────────────────────────────────────────────────────
+
+router.get('/open', handle(async (req, res) => {
+    if (!isAdmin(req)) return fail(res, 403, 'Admins only');
+    const { data: requests, error } = await db.from('transport_requests').select(REQUEST_FIELDS)
+        .in('current_status', [...NEEDS_CAR, ...ON_THE_WAY])
+        .order('date_of_visit', { ascending: true });
+    if (error) throw error;
+    const taken = await activeLegs(requests.map((r) => r.id));
+    // Single (old-style) assignments are on their way already; only their returns can be open
+    const relevant = requests.filter((r) => NEEDS_CAR.includes(r.current_status) || r.journey === 'return');
+    const open = openLegsOf(relevant, taken);
+
+    const { data: vehicles } = await db.from('vehicles').select('capacity');
+    const maxSeats = Math.max(1, ...(vehicles || []).map((v) => (Number(v.capacity) || 1) - 1));
+    const suggestions = await planner.suggestGroups(open, { maxSeats });
+
+    // Wait or come back, for returns not planned yet
+    const waits = {};
+    for (const r of relevant.filter((x) => x.journey === 'return')) {
+        const [out, back] = planner.legsOfRequest(r);
+        if (out && back && !taken[back.key]) {
+            // eslint-disable-next-line no-await-in-loop
+            waits[r.id] = await planner.waitAdvice(out, back);
+        }
+    }
+
+    const { data: planned } = await db.from('trips')
+        .select('*, vehicle:vehicles(vehicle_number, vehicle_type, capacity), driver:drivers(full_name, phone)')
+        .in('status', ['planned', 'in_progress']).order('trip_date').order('start_time');
+    const tripIds = (planned || []).map((t) => t.id);
+    const [{ data: tripLegs }, { data: tripStops }] = tripIds.length ? await Promise.all([
+        db.from('trip_legs').select('id, trip_id, request_id, leg, persons, status, request:transport_requests(request_number, place_of_visit, user:users!transport_requests_user_id_fkey(full_name))')
+            .in('trip_id', tripIds).neq('status', 'cancelled'),
+        db.from('trip_stops').select('id, trip_id, leg_id, kind, seq, address, planned_at, done_at').in('trip_id', tripIds).order('seq'),
+    ]) : [{ data: [] }, { data: [] }];
+
+    res.json({
+        success: true,
+        rules: planner.RULES,
+        open: open.map((l) => ({
+            key: l.key, request_id: l.request_id, request_number: l.request_number, leg: l.leg, persons: l.persons,
+            share_ok: l.share_ok, requester: l.requester, department: l.department, at: l.at, from: l.from, to: l.to,
+            current_status: l.current_status,
+        })),
+        no_pins: relevant.filter((r) => r.journey === 'return' && planner.legsOfRequest(r).length === 0)
+            .map((r) => ({ request_id: r.id, request_number: r.request_number })),
+        suggestions,
+        wait_advice: waits,
+        trips: (planned || []).map((t) => {
+            const legs = (tripLegs || []).filter((l) => l.trip_id === t.id);
+            const legIds = new Set(legs.map((l) => l.id));
+            return { ...t, legs, stops: (tripStops || []).filter((s) => s.trip_id === t.id && legIds.has(s.leg_id)) };
+        }),
+    });
+}));
+
+const readOrder = (order) => (Array.isArray(order) && order.length
+    ? order.map((s) => ({ key: String(s.key), kind: s.kind === 'drop' ? 'drop' : 'pickup' }))
+    : null);
+
+router.post('/plan', handle(async (req, res) => {
+    if (!isAdmin(req)) return fail(res, 403, 'Admins only');
+    const { legs } = await pickLegs(req.body?.legs);
+    let plan;
+    try {
+        plan = await planner.planTrip(legs, { fixedOrder: readOrder(req.body?.order) });
+    } catch (err) {
+        return fail(res, 400, err.message);
+    }
+    let seatsNote = null;
+    if (req.body?.vehicle_id) {
+        const { data: v } = await db.from('vehicles').select('capacity').eq('id', req.body.vehicle_id).maybeSingle();
+        const seats = (Number(v?.capacity) || 1) - 1;
+        if (peakSeats(plan) > seats) seatsNote = `Needs ${peakSeats(plan)} seats; this vehicle has ${seats}`;
+    }
+    res.json({ success: true, plan: { ...plan, peak_seats: peakSeats(plan) }, seats_note: seatsNote });
+}));
+
+router.post('/', handle(async (req, res) => {
+    if (!isAdmin(req)) return fail(res, 403, 'Admins only');
+    const { vehicle_id: vehicleId, driver_id: driverId } = req.body || {};
+    if (!UUID.test(String(vehicleId || ''))) return fail(res, 400, 'Choose a vehicle');
+    if (!UUID.test(String(driverId || ''))) return fail(res, 400, 'Choose a driver');
+
+    const { legs, requests } = await pickLegs(req.body?.legs);
+    let plan;
+    try {
+        plan = await planner.planTrip(legs, { fixedOrder: readOrder(req.body?.order) });
+    } catch (err) {
+        return fail(res, 400, err.message);
+    }
+
+    const [{ data: vehicle }, { data: driver }] = await Promise.all([
+        db.from('vehicles').select('id, vehicle_number, vehicle_type, capacity').eq('id', vehicleId).maybeSingle(),
+        db.from('drivers').select('id, full_name, phone, user_id').eq('id', driverId).maybeSingle(),
+    ]);
+    if (!vehicle) return fail(res, 400, 'Vehicle not found');
+    if (!driver) return fail(res, 400, 'Driver not found');
+    if (!driver.user_id) return fail(res, 400, 'This driver has no app account, so they cannot run a shared trip');
+    const seats = (Number(vehicle.capacity) || 1) - 1;
+    if (peakSeats(plan) > seats) return fail(res, 400, `This trip needs ${peakSeats(plan)} seats; ${vehicle.vehicle_number} has ${seats}`);
+
+    const first = ist(plan.stops[0].planned_at);
+    const outIds = legs.filter((l) => l.leg === 'out').map((l) => l.request_id);
+    const waits = legs.some((l) => l.leg === 'return' && outIds.includes(l.request_id));
+
+    const { data: trip, error: tripError } = await db.from('trips').insert([{
+        vehicle_id: vehicle.id, driver_id: driver.id, trip_date: first.date, start_time: first.time, waits, created_by: req.user.id,
+    }]).select('*').single();
+    if (tripError) throw tripError;
+
+    try {
+        const legRows = plan.legs.map((l) => ({
+            trip_id: trip.id, request_id: l.request_id, leg: l.leg, persons: l.persons, solo_km: l.solo_km,
+        }));
+        const { data: savedLegs, error: legError } = await db.from('trip_legs').insert(legRows).select('id, request_id, leg');
+        if (legError) throw legError;
+        const legId = Object.fromEntries(savedLegs.map((l) => [`${l.request_id}:${l.leg}`, l.id]));
+        const { error: stopError } = await db.from('trip_stops').insert(plan.stops.map((s) => ({
+            trip_id: trip.id, leg_id: legId[s.key], kind: s.kind, seq: s.seq, address: s.address, lat: s.lat, lng: s.lng, planned_at: s.planned_at,
+        })));
+        if (stopError) throw stopError;
+    } catch (err) {
+        await db.from('trips').delete().eq('id', trip.id);
+        if (err.code === '23514' || err.code === '23505') return fail(res, 409, err.message);
+        throw err;
+    }
+
+    // Requests whose outward journey is now planned: vehicle assigned (this creates their OTP)
+    const now = new Date().toISOString();
+    for (const id of outIds) {
+        // eslint-disable-next-line no-await-in-loop
+        await db.from('transport_requests').update({
+            current_status: 'vehicle_assigned', vehicle_id: vehicle.id, driver_id: driver.id,
+            driver_name: driver.full_name, driver_contact: driver.phone, updated_at: now,
+        }).eq('id', id).in('current_status', NEEDS_CAR);
+    }
+    await db.from('approvals').insert(plan.legs.map((l) => ({
+        request_id: l.request_id, approver_id: req.user.id, approver_role: 'admin', action: 'vehicle_assigned',
+        comment: `${l.leg === 'return' ? 'Return' : 'Trip'} on ${trip.trip_number}${legs.length > 1 ? ' (shared)' : ''}: ${vehicle.vehicle_number}, driver ${driver.full_name}`,
+    })));
+    await Promise.all([
+        db.from('vehicles').update({ is_available: false, updated_at: now }).eq('id', vehicle.id),
+        db.from('drivers').update({ is_available: false, updated_at: now }).eq('id', driver.id),
+    ]);
+
+    const others = (n) => (n > 0 ? ` You share the vehicle with ${n} other ${n === 1 ? 'person' : 'people'}.` : '');
+    const pickupOf = Object.fromEntries(plan.stops.filter((s) => s.kind === 'pickup').map((s) => [s.key, s.planned_at]));
+    await notify([
+        ...plan.legs.map((l) => {
+            const r = requests[l.request_id];
+            return {
+                user_id: r.user_id,
+                title: l.leg === 'return' ? 'Return Journey Arranged' : 'Vehicle Assigned',
+                message: `${l.leg === 'return' ? 'Your return' : 'Your trip'} ${r.request_number} is on ${trip.trip_number}: ${vehicle.vehicle_number}, driver ${driver.full_name} (${driver.phone}). Pickup around ${when(pickupOf[l.key])}.${others(plan.legs.filter((x) => x.request_id !== l.request_id).reduce((s, x) => s + x.persons, 0))} Give the driver your OTP when you get in.`,
+                type: 'info',
+                related_request_id: r.id,
+            };
+        }),
+        {
+            user_id: driver.user_id,
+            title: 'New Trip Assigned',
+            message: `${trip.trip_number}: ${plan.stops.length} stops, ${legs.length} passenger journey${legs.length === 1 ? '' : 's'}, first pickup ${when(plan.stops[0].planned_at)}. Open My Trips for the stop list.`,
+            type: 'info',
+        },
+    ]);
+
+    const notes = await busyNotes(vehicle.id, driver.id, trip.trip_date);
+    res.json({ success: true, message: `${trip.trip_number} planned`, trip, notes: notes.filter((n) => !n.includes(trip.trip_number)) });
+}));
+
+/**
+ * Takes a passenger journey off a planned trip. Its request goes back to waiting for a
+ * vehicle if this was its outward journey. A trip left empty is cancelled.
+ */
+const removeLeg = async (trip, leg, byUser, reason) => {
+    await db.from('trip_legs').update({ status: 'cancelled' }).eq('id', leg.id).eq('status', 'planned');
+    await db.from('trip_stops').delete().eq('leg_id', leg.id);
+    const { data: request } = await db.from('transport_requests').select('id, request_number, user_id, current_status').eq('id', leg.request_id).maybeSingle();
+    if (leg.leg === 'out' && request?.current_status === 'vehicle_assigned') {
+        await db.from('transport_requests').update({
+            current_status: 'approved_awaiting_vehicle', vehicle_id: null, driver_id: null, driver_name: null, driver_contact: null,
+            updated_at: new Date().toISOString(),
+        }).eq('id', request.id).eq('current_status', 'vehicle_assigned');
+        // Its return (if planned elsewhere) waits for a new outward trip too
+        const { data: ret } = await db.from('trip_legs').select('id, trip_id, request_id, leg').eq('request_id', request.id).eq('leg', 'return').eq('status', 'planned');
+        for (const r of ret || []) {
+            // eslint-disable-next-line no-await-in-loop
+            if (r.trip_id !== trip.id) await removeLeg({ id: r.trip_id }, r, byUser, reason);
+            else {
+                // eslint-disable-next-line no-await-in-loop
+                await db.from('trip_legs').update({ status: 'cancelled' }).eq('id', r.id);
+                // eslint-disable-next-line no-await-in-loop
+                await db.from('trip_stops').delete().eq('leg_id', r.id);
+            }
+        }
+    }
+    if (request) {
+        await notify([{
+            user_id: request.user_id,
+            title: leg.leg === 'return' ? 'Return Journey Changed' : 'Vehicle Assignment Changed',
+            message: `${leg.leg === 'return' ? 'The return' : 'The vehicle'} for ${request.request_number} has been taken off its trip${reason ? ` (${reason})` : ''}. The Transport Office will arrange it again.`,
+            type: 'info',
+            related_request_id: request.id,
+        }]);
+    }
+    const { count } = await db.from('trip_legs').select('id', { count: 'exact', head: true }).eq('trip_id', trip.id).neq('status', 'cancelled');
+    if (!count) {
+        const { data: t } = await db.from('trips').update({ status: 'cancelled' }).eq('id', trip.id).eq('status', 'planned').select('vehicle_id, driver_id').maybeSingle();
+        if (t) await trips.freeIfIdle(t.vehicle_id, t.driver_id);
+    }
+};
+
+router.post('/:id/remove-leg', handle(async (req, res) => {
+    if (!isAdmin(req)) return fail(res, 403, 'Admins only');
+    const trip = await trips.loadTrip(req.params.id);
+    if (!trip) return fail(res, 404, 'Trip not found');
+    const leg = trip.legs.find((l) => l.id === req.body?.leg_id);
+    if (!leg || leg.status !== 'planned') return fail(res, 409, 'Only a passenger not picked up yet can be taken off');
+    await removeLeg(trip, leg, req.user.id, String(req.body?.reason || '').trim().slice(0, 200));
+    realtime.emitStops(trip.id, trip.legs.map((l) => l.request_id));
+    res.json({ success: true, message: 'Taken off the trip' });
+}));
+
+router.post('/:id/cancel', handle(async (req, res) => {
+    if (!isAdmin(req)) return fail(res, 403, 'Admins only');
+    const trip = await trips.loadTrip(req.params.id);
+    if (!trip) return fail(res, 404, 'Trip not found');
+    if (trip.status !== 'planned') return fail(res, 409, 'Only a trip that has not started can be cancelled');
+    const reason = String(req.body?.reason || '').trim().slice(0, 200);
+    for (const leg of trip.legs.filter((l) => l.status === 'planned')) {
+        // eslint-disable-next-line no-await-in-loop
+        await removeLeg(trip, leg, req.user.id, reason || 'trip cancelled');
+    }
+    await db.from('trips').update({ status: 'cancelled' }).eq('id', trip.id).eq('status', 'planned');
+    await trips.freeIfIdle(trip.vehicle_id, trip.driver_id);
+    if (trip.driver?.user_id) {
+        await notify([{ user_id: trip.driver.user_id, title: 'Trip Cancelled', message: `${trip.trip_number} has been cancelled by the Transport Office.`, type: 'info' }]);
+    }
+    realtime.emitSharedState(trip.id, trip.legs.map((l) => l.request_id), 'ended', 'cancelled');
+    res.json({ success: true, message: `${trip.trip_number} cancelled` });
+}));
+
+// ─── Driver ─────────────────────────────────────────────────────────────────
+
+const driverView = (trip) => ({
+    ...trip,
+    legs: trip.legs.filter((l) => l.status !== 'cancelled').map((l) => ({
+        id: l.id, request_id: l.request_id, leg: l.leg, persons: l.persons, status: l.status, picked_up_at: l.picked_up_at, dropped_at: l.dropped_at,
+        request_number: l.request?.request_number, place_of_visit: l.request?.place_of_visit, purpose: l.request?.purpose,
+        requester: l.request?.user?.full_name, phone: l.request?.user?.phone,
+    })),
+    stops: trip.stops.filter((s) => trip.legs.some((l) => l.id === s.leg_id && l.status !== 'cancelled')),
+});
+
+// The trip, if the caller is its driver and it is in one of `statuses`
+const myTrip = async (req, res, statuses) => {
+    if (!UUID.test(req.params.id)) { fail(res, 404, 'Trip not found'); return null; }
+    const [trip, me] = await Promise.all([trips.loadTrip(req.params.id), trips.myDriver(req.user.id)]);
+    if (!trip) { fail(res, 404, 'Trip not found'); return null; }
+    if (!me || trip.driver_id !== me.id) { fail(res, 403, 'This trip is not assigned to you'); return null; }
+    if (!statuses.includes(trip.status)) {
+        fail(res, 409, { planned: 'Start the trip first', in_progress: 'This trip has already started' }[trip.status] || 'This trip is over');
+        return null;
+    }
+    return trip;
+};
+
+const requestIdsOf = (trip) => [...new Set(trip.legs.filter((l) => l.status !== 'cancelled').map((l) => l.request_id))];
+
+router.get('/mine', handle(async (req, res) => {
+    const me = await trips.myDriver(req.user.id);
+    if (!me) return fail(res, 403, 'Only drivers have trips');
+    const { data, error } = await db.from('trips').select('id').eq('driver_id', me.id)
+        .or(`status.in.(planned,in_progress),and(status.eq.completed,ended_at.gte.${new Date(Date.now() - 7 * 86400000).toISOString()})`)
+        .order('trip_date').order('start_time');
+    if (error) throw error;
+    const loaded = await Promise.all(data.map((t) => trips.loadTrip(t.id)));
+    const { data: expenses } = data.length
+        ? await db.from('trip_expenses').select('*').in('trip_id', data.map((t) => t.id)).order('created_at')
+        : { data: [] };
+    res.json({
+        success: true,
+        trips: loaded.filter(Boolean).map((t) => ({ ...driverView(t), expenses: (expenses || []).filter((e) => e.trip_id === t.id) })),
+    });
+}));
+
+router.post('/:id/start', upload.single('photo'), handle(async (req, res) => {
+    const trip = await myTrip(req, res, ['planned']);
+    if (!trip) return;
+    const opening = readNumber(req.body?.opening_meter);
+    if (opening === null || opening < 0) return fail(res, 400, 'Please enter the opening meter reading');
+    if (!requirePhoto(res, req.file, 'opening meter')) return;
+    if (!trip.legs.some((l) => l.status === 'planned')) return fail(res, 409, 'Nobody is left on this trip. Ask the Transport Office.');
+
+    const photo = await uploadFile(req.file, 'trip-meters');
+    const now = new Date().toISOString();
+    const { data, error } = await db.from('trips').update({
+        status: 'in_progress', opening_meter: Math.round(opening), opening_meter_photo: photo.url, started_at: now,
+    }).eq('id', trip.id).eq('status', 'planned').select('*').maybeSingle();
+    if (error) throw error;
+    if (!data) return fail(res, 409, 'This trip has already started');
+
+    const ids = requestIdsOf(trip);
+    realtime.emitSharedState(trip.id, ids, 'on_the_way', 'in_progress');
+    await notify(trip.legs.filter((l) => l.status === 'planned').map((l) => ({
+        user_id: l.request.user_id,
+        title: 'Your Driver Has Set Off',
+        message: `${trip.trip_number} has started. Open ${l.request.request_number} to see when the car reaches you.`,
+        type: 'info',
+        related_request_id: l.request_id,
+    })));
+    res.json({ success: true, message: 'Trip started', trip: data });
+}));
+
+// A stop of this trip whose passenger is still on it
+const stopOf = (trip, stopId, kind) => {
+    const stop = trip.stops.find((s) => s.id === stopId);
+    if (!stop || stop.kind !== kind) return {};
+    const leg = trip.legs.find((l) => l.id === stop.leg_id);
+    return { stop, leg };
+};
+
+router.post('/:id/stops/:stopId/pickup', handle(async (req, res) => {
+    const trip = await myTrip(req, res, ['in_progress']);
+    if (!trip) return;
+    const { stop, leg } = stopOf(trip, req.params.stopId, 'pickup');
+    if (!stop || !leg) return fail(res, 404, 'Stop not found');
+    if (leg.status !== 'planned') return fail(res, 409, 'This passenger has already been picked up or marked absent');
+    if (!(await checkOtp(res, { id: leg.request_id }, req.body?.otp))) return;
+
+    const now = new Date().toISOString();
+    const { data: done } = await db.from('trip_legs').update({ status: 'aboard', picked_up_at: now })
+        .eq('id', leg.id).eq('status', 'planned').select('id').maybeSingle();
+    if (!done) return fail(res, 409, 'This passenger has already been picked up');
+    await db.from('trip_stops').update({ done_at: now }).eq('id', stop.id);
+    await db.from('transport_requests').update({ current_status: 'in_progress', trip_started_at: now, updated_at: now })
+        .eq('id', leg.request_id).eq('current_status', 'vehicle_assigned');
+    if (leg.leg === 'return') {
+        // The return's driver may differ from the outward one
+        await db.from('transport_requests').update({
+            vehicle_id: trip.vehicle_id, driver_id: trip.driver_id, driver_name: trip.driver?.full_name, driver_contact: trip.driver?.phone,
+        }).eq('id', leg.request_id);
+    }
+    await notify([{
+        user_id: leg.request.user_id,
+        title: leg.leg === 'return' ? 'Return Journey Started' : 'Your Trip Has Started',
+        message: `You have been picked up (${leg.request.request_number}, ${trip.trip_number}).`,
+        type: 'info',
+        related_request_id: leg.request_id,
+    }]);
+    realtime.emitStops(trip.id, requestIdsOf(trip));
+    realtime.emitTripState(leg.request_id, 'on_trip', 'in_progress');
+    res.json({ success: true, message: 'Picked up' });
+}));
+
+router.post('/:id/stops/:stopId/no-show', handle(async (req, res) => {
+    const trip = await myTrip(req, res, ['in_progress']);
+    if (!trip) return;
+    const { stop, leg } = stopOf(trip, req.params.stopId, 'pickup');
+    if (!stop || !leg) return fail(res, 404, 'Stop not found');
+    if (leg.status !== 'planned') return fail(res, 409, 'This passenger has already been picked up or marked absent');
+
+    const now = new Date().toISOString();
+    await db.from('trip_legs').update({ status: 'no_show' }).eq('id', leg.id).eq('status', 'planned');
+    await db.from('trip_stops').update({ done_at: now }).eq('leg_id', leg.id);
+    const note = String(req.body?.note || '').trim().slice(0, 300);
+    const admins = await adminIds();
+    if (leg.leg === 'out') {
+        // Never travelled: the request is cancelled (its return too)
+        await db.from('transport_requests').update({
+            current_status: 'cancelled', driver_remarks: `Not at the pickup point (no-show)${note ? `: ${note}` : ''}`, updated_at: now,
+        }).eq('id', leg.request_id).in('current_status', ON_THE_WAY);
+    }
+    await notify([
+        {
+            user_id: leg.request.user_id,
+            title: 'Missed Pickup',
+            message: `The driver of ${trip.trip_number} marked you absent at the pickup for ${leg.request.request_number}${leg.leg === 'out' ? ', so the request was cancelled' : ''}. Contact the Transport Office if this is wrong.`,
+            type: 'info',
+            related_request_id: leg.request_id,
+        },
+        ...admins.map((id) => ({
+            user_id: id,
+            title: 'Passenger No-Show',
+            message: `${leg.request.request_number} was not at the ${leg.leg === 'return' ? 'return ' : ''}pickup on ${trip.trip_number}${note ? ` ("${note}")` : ''}.`,
+            type: 'info',
+            related_request_id: leg.request_id,
+        })),
+    ]);
+    realtime.emitStops(trip.id, requestIdsOf(trip));
+    res.json({ success: true, message: 'Marked absent' });
+}));
+
+router.post('/:id/stops/:stopId/drop', handle(async (req, res) => {
+    const trip = await myTrip(req, res, ['in_progress']);
+    if (!trip) return;
+    const { stop, leg } = stopOf(trip, req.params.stopId, 'drop');
+    if (!stop || !leg) return fail(res, 404, 'Stop not found');
+    if (leg.status !== 'aboard') return fail(res, 409, 'Pick this passenger up first');
+    const now = new Date().toISOString();
+    await db.from('trip_legs').update({ status: 'dropped', dropped_at: now }).eq('id', leg.id).eq('status', 'aboard');
+    await db.from('trip_stops').update({ done_at: now }).eq('id', stop.id);
+    realtime.emitStops(trip.id, requestIdsOf(trip));
+    res.json({ success: true, message: 'Dropped' });
+}));
+
+router.post('/:id/expense', upload.single('receipt'), handle(async (req, res) => {
+    const trip = await myTrip(req, res, ['in_progress']);
+    if (!trip) return;
+    const { kind } = req.body || {};
+    if (!['fuel', 'parking', 'toll', 'other'].includes(kind)) return fail(res, 400, 'Choose fuel, parking, toll or other');
+    const note = String(req.body.note || '').trim().slice(0, 500) || null;
+    const row = { trip_id: trip.id, kind, note, created_by: req.user.id };
+    if (kind === 'fuel') {
+        const litres = readNumber(req.body.litres);
+        const rate = readNumber(req.body.rate_per_litre);
+        if (!litres || litres <= 0) return fail(res, 400, 'Please enter the litres of fuel');
+        if (!rate || rate <= 0) return fail(res, 400, 'Please enter the fuel rate per litre');
+        Object.assign(row, { litres, rate_per_litre: rate, amount: Math.round(litres * rate * 100) / 100 });
+    } else {
+        const amount = readNumber(req.body.amount);
+        if (!amount || amount <= 0) return fail(res, 400, 'Please enter the amount paid');
+        if (kind === 'other' && !note) return fail(res, 400, 'Please say what the charge was for');
+        row.amount = Math.round(amount * 100) / 100;
+    }
+    if (!req.file) return fail(res, 400, kind === 'fuel' ? 'Please upload the fuel receipt or a photo of the fuel meter' : 'Please upload the receipt');
+    row.receipt_url = (await uploadFile(req.file, 'trip-receipts')).url;
+    const { data, error } = await db.from('trip_expenses').insert([row]).select('*').single();
+    if (error) throw error;
+    res.json({ success: true, message: 'Saved', expense: data });
+}));
+
+router.delete('/expense/:expenseId', handle(async (req, res) => {
+    const { data: expense } = await db.from('trip_expenses').select('id, trip_id').eq('id', req.params.expenseId).maybeSingle();
+    if (!expense?.trip_id) return fail(res, 404, 'Entry not found');
+    req.params.id = expense.trip_id;
+    const trip = await myTrip(req, res, ['in_progress']);
+    if (!trip) return;
+    const { error } = await db.from('trip_expenses').delete().eq('id', expense.id);
+    if (error) throw error;
+    res.json({ success: true, message: 'Removed' });
+}));
+
+router.post('/:id/finish', upload.single('photo'), handle(async (req, res) => {
+    const trip = await myTrip(req, res, ['in_progress']);
+    if (!trip) return;
+    const live = trip.legs.filter((l) => l.status !== 'cancelled');
+    const pending = live.filter((l) => ['planned', 'aboard'].includes(l.status));
+    if (pending.length) {
+        return fail(res, 409, `Finish every stop first: ${pending.map((l) => `${l.request.request_number} ${l.status === 'aboard' ? 'drop' : 'pickup'}`).join(', ')}`);
+    }
+    const closing = readNumber(req.body?.closing_meter);
+    if (closing === null) return fail(res, 400, 'Please enter the closing meter reading');
+    if (closing <= Number(trip.opening_meter)) return fail(res, 400, `Closing reading must be more than the opening reading (${trip.opening_meter})`);
+    if (!requirePhoto(res, req.file, 'closing meter')) return;
+
+    const photo = await uploadFile(req.file, 'trip-meters');
+    const now = new Date().toISOString();
+    const meterKm = Math.round(closing - Number(trip.opening_meter));
+
+    // Split the driving among the passengers (only km with someone on board)
+    let points = [];
+    try {
+        points = await store.loadPoints(trip.id, { by: 'trip_id', from: trip.started_at || undefined });
+    } catch (err) {
+        logger.error('Loading trip GPS failed:', err.message || err);
+    }
+    const split = trips.splitTrip(trip.stops, live, points);
+    // GPS covers part of the drive at best: never bill more km than the meter shows
+    const scale = split.loadedKm > meterKm ? meterKm / split.loadedKm : 1;
+    const gps = points.length > 1 ? summarise(points) : null;
+
+    const { data, error } = await db.from('trips').update({
+        status: 'completed', closing_meter: Math.round(closing), closing_meter_photo: photo.url, ended_at: now,
+        meter_km: meterKm, loaded_km: Math.round(split.loadedKm * scale * 100) / 100,
+        gps_distance_km: gps ? gps.distanceKm : null, gps_points: points.length,
+        gps_gap_minutes: gps ? gps.gapMinutes : null, gps_meter_mismatch: gps ? meterMismatch(gps.distanceKm, meterKm) : null,
+        driver_remarks: String(req.body?.remarks || '').trim().slice(0, 1000) || null,
+    }).eq('id', trip.id).eq('status', 'in_progress').select('*').maybeSingle();
+    if (error) throw error;
+    if (!data) return fail(res, 409, 'This trip has already been finished');
+
+    for (const leg of live) {
+        // eslint-disable-next-line no-await-in-loop
+        await db.from('trip_legs').update({ billed_km: Math.round((split.billedByLeg[leg.id] || 0) * scale * 100) / 100 }).eq('id', leg.id);
+    }
+    const ids = requestIdsOf(trip);
+    const closed = await trips.closeFinishedRequests(ids);
+    await trips.freeIfIdle(trip.vehicle_id, trip.driver_id);
+    realtime.emitSharedState(trip.id, ids, 'ended', 'completed');
+    closed.forEach((id) => realtime.emitTripState(id, 'ended', 'travel_completed'));
+    res.json({
+        success: true,
+        message: `${trip.trip_number} finished. ${closed.length} request${closed.length === 1 ? '' : 's'} sent to the requester${closed.length === 1 ? '' : 's'} to confirm.`,
+        trip: data,
+    });
+}));
+
+// ─── Requester ──────────────────────────────────────────────────────────────
+
+router.post('/return-status', handle(async (req, res) => {
+    const { request_id: requestId, status } = req.body || {};
+    const minutes = Math.round(Number(req.body?.minutes) || 0);
+    if (!UUID.test(String(requestId || ''))) return fail(res, 400, 'request_id required');
+    if (!['ready', 'late'].includes(status)) return fail(res, 400, 'Say ready or running late');
+    if (status === 'late' && (minutes < 5 || minutes > 600)) return fail(res, 400, 'Say how many minutes late (5 to 600)');
+
+    const { data: request } = await db.from('transport_requests').select('id, request_number, user_id, journey, return_time').eq('id', requestId).maybeSingle();
+    if (!request || request.user_id !== req.user.id) return fail(res, 404, 'Request not found');
+    const { data: leg } = await db.from('trip_legs').select('id, trip_id, status, trip:trips(id, trip_number, status, driver:drivers(user_id, full_name))')
+        .eq('request_id', requestId).eq('leg', 'return').eq('status', 'planned').maybeSingle();
+    if (!leg || !['planned', 'in_progress'].includes(leg.trip?.status)) return fail(res, 409, 'Your return has no car arranged yet');
+
+    const text = status === 'ready'
+        ? `${request.request_number} is ready for the return pickup.`
+        : `${request.request_number} will be about ${minutes} minutes late for the return pickup.`;
+    const rows = [];
+    if (leg.trip.driver?.user_id) rows.push({ user_id: leg.trip.driver.user_id, title: status === 'ready' ? 'Passenger Ready' : 'Passenger Running Late', message: `${leg.trip.trip_number}: ${text}`, type: 'info' });
+
+    // Late on a shared car: the office may want to split it
+    const { count: others } = await db.from('trip_legs').select('id', { count: 'exact', head: true })
+        .eq('trip_id', leg.trip_id).neq('request_id', requestId).in('status', ['planned', 'aboard']);
+    const alertAdmin = status === 'late' && minutes > planner.RULES.TIME_WINDOW_MIN && others > 0;
+    if (alertAdmin) {
+        (await adminIds()).forEach((id) => rows.push({
+            user_id: id, title: 'Shared Return Running Late', type: 'info', related_request_id: requestId,
+            message: `${text} ${others} other passenger journey${others === 1 ? '' : 's'} on ${leg.trip.trip_number} may be held up. Open Vehicle Assignment to take them off and arrange separately if needed.`,
+        }));
+    }
+    await notify(rows);
+    res.json({ success: true, message: status === 'ready' ? 'The driver has been told you are ready' : `The driver has been told you will be ${minutes} min late`, admin_alerted: alertAdmin });
+}));
+
+// ─── Anyone on the trip ─────────────────────────────────────────────────────
+
+router.get('/:id', handle(async (req, res) => {
+    if (!UUID.test(req.params.id)) return fail(res, 404, 'Trip not found');
+    const trip = await trips.loadTrip(req.params.id);
+    if (!trip) return fail(res, 404, 'Trip not found');
+    if (isOffice(req)) {
+        const { data: expenses } = await db.from('trip_expenses').select('*').eq('trip_id', trip.id).order('created_at');
+        return res.json({ success: true, trip: { ...driverView(trip), all_legs: trip.legs, expenses: expenses || [] } });
+    }
+    const me = await trips.myDriver(req.user.id);
+    if (me && me.id === trip.driver_id) return res.json({ success: true, trip: driverView(trip) });
+
+    // A passenger: their own journeys and stops, and how many others share the car
+    const mine = trip.legs.filter((l) => l.request?.user_id === req.user.id && l.status !== 'cancelled');
+    if (!mine.length) return fail(res, 403, 'You cannot see this trip');
+    const mineIds = new Set(mine.map((l) => l.id));
+    const others = trip.legs.filter((l) => !mineIds.has(l.id) && l.status !== 'cancelled' && l.request?.user_id !== req.user.id);
+    res.json({
+        success: true,
+        trip: {
+            id: trip.id, trip_number: trip.trip_number, status: trip.status, trip_date: trip.trip_date, start_time: trip.start_time,
+            started_at: trip.started_at, ended_at: trip.ended_at,
+            vehicle: trip.vehicle && { vehicle_number: trip.vehicle.vehicle_number, vehicle_type: trip.vehicle.vehicle_type },
+            driver: trip.driver && { full_name: trip.driver.full_name, phone: trip.driver.phone },
+            legs: mine.map((l) => ({ id: l.id, leg: l.leg, persons: l.persons, status: l.status, solo_km: l.solo_km, billed_km: l.billed_km, picked_up_at: l.picked_up_at, dropped_at: l.dropped_at })),
+            stops: trip.stops.filter((s) => mineIds.has(s.leg_id)),
+            shared_with: others.reduce((s, l) => s + l.persons, 0),
+        },
+    });
+}));
+
+module.exports = router;
+module.exports.removeLeg = removeLeg;

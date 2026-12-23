@@ -10,6 +10,9 @@ import { createNotification } from '../../services/requestService';
 import { Truck, Search, X, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
+import SharedTripsPanel from '../../components/trips/SharedTripsPanel';
+import TripPlanModal from '../../components/trips/TripPlanModal';
+import { fetchOpenJourneys } from '../../services/sharedTripsApi';
 
 const VehicleAssignment = () => {
   
@@ -27,6 +30,8 @@ const VehicleAssignment = () => {
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [rejecting, setRejecting] = useState(false);
+  const [openData, setOpenData] = useState(null);
+  const [planKeys, setPlanKeys] = useState(null);
 
   // Admin can still turn a request down here, e.g. when no vehicle is free
   const handleReject = async () => {
@@ -140,6 +145,11 @@ const VehicleAssignment = () => {
       setRequests(requestsData || []);
       setVehicles(vehiclesData || []);
       setDrivers(driversData || []);
+      // Shared trips and returns (never blocks the page)
+      fetchOpenJourneys().then(setOpenData).catch((err) => {
+        setOpenData(null);
+        toast.error(`Shared trips could not load: ${err.message}`);
+      });
     } catch (err) {
       toast.error('Failed to fetch data');
     } finally {
@@ -294,6 +304,8 @@ const VehicleAssignment = () => {
           <p className="text-gray-600">Assign vehicles to approved transport requests</p>
         </div>
 
+        <SharedTripsPanel data={openData} onPlan={setPlanKeys} onChanged={fetchData} />
+
         <div className="bg-white rounded-xl p-4 mb-6 shadow-sm border border-gray-200" style={{ animation: 'slideUp 0.6s ease-out', animationDelay: '100ms', opacity: 0, animationFillMode: 'forwards' }}>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" strokeWidth={1.5} />
@@ -323,7 +335,13 @@ const VehicleAssignment = () => {
               <tbody>
                 {filteredRequests.map((req, i) => (
                   <tr key={req.id} className="border-b border-gray-100 hover:bg-green-50 transition-colors" style={{ animation: 'slideRight 0.4s ease-out', animationDelay: `${i * 50}ms`, opacity: 0, animationFillMode: 'forwards' }}>
-                    <td className="px-6 py-4 font-semibold text-green-600">{req.request_number}</td>
+                    <td className="px-6 py-4">
+                      <span className="font-semibold text-green-600">{req.request_number}</span>
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {req.journey === 'return' && <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-blue-100 text-blue-800">Return {formatDate(req.return_date)} {req.return_time?.slice(0, 5)}</span>}
+                        {req.share_ok === false && <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-amber-100 text-amber-800">No sharing</span>}
+                      </div>
+                    </td>
                     <td className="px-6 py-4 text-gray-900">{req.user?.full_name}</td>
                     <td className="px-6 py-4 text-gray-600">{formatDate(req.date_of_visit)}</td>
                     <td className="px-6 py-4 text-gray-900">{req.place_of_visit}</td>
@@ -335,7 +353,16 @@ const VehicleAssignment = () => {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-2">
-                        <Button variant="primary" size="sm" onClick={() => handleAssignClick(req)}>Assign Vehicle</Button>
+                        {req.journey === 'return' ? (
+                          <Button variant="primary" size="sm" onClick={() => setPlanKeys([`${req.id}:out`])}>Plan trip</Button>
+                        ) : (
+                          <>
+                            <Button variant="primary" size="sm" onClick={() => handleAssignClick(req)}>Assign Vehicle</Button>
+                            {openData?.open?.some((l) => l.key === `${req.id}:out`) && (
+                              <Button variant="outline" size="sm" onClick={() => setPlanKeys([`${req.id}:out`])}>Plan / share</Button>
+                            )}
+                          </>
+                        )}
                         <Button variant="ghost" size="sm" className="text-red-600 hover:bg-red-50" onClick={() => { setRejectTarget(req); setRejectReason(''); }}>Reject</Button>
                       </div>
                     </td>
@@ -346,6 +373,18 @@ const VehicleAssignment = () => {
           </div>
         )}
       </DashboardLayout>
+
+      {planKeys && (
+        <TripPlanModal
+          key={planKeys.join()}
+          initialKeys={planKeys}
+          open={openData?.open || []}
+          vehicles={vehicles}
+          drivers={drivers}
+          onClose={() => setPlanKeys(null)}
+          onCreated={() => { setPlanKeys(null); fetchData(); }}
+        />
+      )}
 
       {/* Assignment Modal */}
       {showModal && (

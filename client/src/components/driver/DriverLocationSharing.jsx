@@ -60,7 +60,8 @@ const DriverLocationSharing = () => {
   const refreshSchedule = useCallback(async () => {
     try {
       const res = await fetchMySchedule();
-      const trips = res.trips || [];
+      // A shared trip is tracked once for the whole car: its queue key is "trip:<id>"
+      const trips = (res.trips || []).map((t) => (t.trip_id ? { ...t, request_id: `trip:${t.trip_id}` } : t));
       const open = trips.filter((t) => t.tracking_open);
       const next = open.find((t) => t.current_status === 'in_progress') || open[0] || null;
       setTrip((prev) => (prev?.request_id === next?.request_id ? prev : next));

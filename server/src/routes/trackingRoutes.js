@@ -10,8 +10,10 @@ const express = require('express');
 const router = express.Router();
 const { supabaseAdmin } = require('../config/database');
 const {
-    TRACKING, trackingWindow, isTrackingOpen, liveState, cleanPoint,
+    TRACKING, trackingWindow, isTrackingOpen, liveState, cleanPoint, tripClock,
 } = require('../services/trackingService');
+const { requestsInTrips, loadTrip } = require('../services/tripService');
+const { matrix } = require('../services/tripPlanner');
 const store = require('../services/trackingStore');
 const realtime = require('../realtime/socket');
 
@@ -37,6 +39,35 @@ const windowInfo = (trip) => {
     };
 };
 
+// Points of a shared trip: stored under the trip, sent to every passenger's map
+const saveSharedPoints = async (req, res, tripId, points) => {
+    if (typeof tripId !== 'string' || !UUID.test(tripId)) return fail(res, 400, 'trip_id required');
+    const [driver, { data: trip }] = await Promise.all([
+        myDriverRecord(req.user.id),
+        supabaseAdmin.from('trips').select('id, driver_id, status, trip_date, start_time, started_at').eq('id', tripId).maybeSingle(),
+    ]);
+    if (!trip) return fail(res, 404, 'Trip not found');
+    if (!driver || trip.driver_id !== driver.id) return fail(res, 403, 'This trip is not assigned to you');
+    const clock = tripClock(trip);
+    const now = new Date();
+    if (!isTrackingOpen(clock, now)) {
+        return fail(res, 409, 'Location sharing is not open for this trip', { tracking: false, ...windowInfo(clock) });
+    }
+    // Points count from the window opening, or from the start if the driver set off earlier
+    const windowOpens = trackingWindow(clock)?.opensAt;
+    const startedAt = trip.started_at ? new Date(trip.started_at) : null;
+    const opensAt = startedAt && windowOpens && startedAt < windowOpens ? startedAt : windowOpens;
+    const clean = points.map((p) => cleanPoint(p, now)).filter((p) => p && (!opensAt || new Date(p.recorded_at) >= opensAt));
+    const unique = [...new Map(clean.map((p) => [p.recorded_at, p])).values()].sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
+    const saved = await store.savePoints(trip.id, driver.id, unique, 'trip_id');
+    const newest = unique[unique.length - 1];
+    if (newest) {
+        const { data: legs } = await supabaseAdmin.from('trip_legs').select('request_id').eq('trip_id', trip.id).in('status', ['planned', 'aboard']);
+        realtime.emitSharedLocation(trip.id, [...new Set((legs || []).map((l) => l.request_id))], newest);
+    }
+    res.json({ success: true, accepted: saved, dropped: points.length - unique.length, tracking: true, state: liveState(clock, newest?.recorded_at, now) });
+};
+
 /**
  * POST /tracking/points  { request_id, points: [{ lat, lng, accuracy, speed, heading, recorded_at }] }
  * Only the trip's driver, only while tracking is open. Points from before the window opened
@@ -44,10 +75,11 @@ const windowInfo = (trip) => {
  */
 router.post('/points', async (req, res) => {
     try {
-        const { request_id: requestId, points } = req.body || {};
-        if (typeof requestId !== 'string' || !UUID.test(requestId)) return fail(res, 400, 'request_id required');
+        const { request_id: requestId, trip_id: tripId, points } = req.body || {};
         if (!Array.isArray(points) || points.length === 0) return fail(res, 400, 'points required');
         if (points.length > TRACKING.MAX_BATCH) return fail(res, 413, `Send at most ${TRACKING.MAX_BATCH} points at a time`);
+        if (tripId !== undefined) return saveSharedPoints(req, res, tripId, points);
+        if (typeof requestId !== 'string' || !UUID.test(requestId)) return fail(res, 400, 'request_id required');
 
         const [driver, { data: trip }] = await Promise.all([
             myDriverRecord(req.user.id),
@@ -102,10 +134,23 @@ router.get('/my-schedule', async (req, res) => {
             .order('date_of_visit', { ascending: true });
         if (error) throw error;
         const now = new Date();
+        const shared = await requestsInTrips(data.map((t) => t.id));
+        const { data: sharedTrips } = await supabaseAdmin.from('trips')
+            .select('id, trip_number, status, trip_date, start_time, started_at')
+            .eq('driver_id', driver.id).in('status', ['planned', 'in_progress']);
         res.json({
             success: true,
             server_time: now.toISOString(),
-            trips: data
+            trips: [
+                // Shared trips are tracked once for the whole car, under the trip id
+                ...(sharedTrips || []).map((t) => ({
+                    trip_id: t.id,
+                    request_number: t.trip_number,
+                    place_of_visit: 'the first pickup (see My Trips)',
+                    current_status: tripClock(t).current_status,
+                    ...windowInfo(tripClock(t)),
+                })),
+                ...data.filter((t) => !shared.has(t.id))
                 .map((t) => ({
                     request_id: t.id,
                     request_number: t.request_number,
@@ -115,6 +160,7 @@ router.get('/my-schedule', async (req, res) => {
                     destination: t.destination_lat != null ? { address: t.destination_address, lat: t.destination_lat, lng: t.destination_lng } : null,
                     ...windowInfo(t),
                 }))
+            ]
                 // Trips whose time to start has passed are no longer tracked
                 .filter((t) => t.current_status === 'in_progress' || !t.start_by || new Date(t.start_by) >= now),
         });
@@ -122,6 +168,95 @@ router.get('/my-schedule', async (req, res) => {
         res.status(500).json({ success: false, message: err.message });
     }
 });
+
+// The shared trip a request is on now: the running one, else the next planned, else the last
+const sharedTripOf = async (requestId) => {
+    const { data: legs } = await supabaseAdmin.from('trip_legs')
+        .select('id, leg, status, trip:trips(id, status, trip_date, start_time)')
+        .eq('request_id', requestId).neq('status', 'cancelled');
+    if (!legs?.length) return null;
+    const rank = { in_progress: 0, planned: 1, completed: 2, cancelled: 3 };
+    const pick = legs.filter((l) => l.trip)
+        .sort((a, b) => rank[a.trip.status] - rank[b.trip.status]
+            || `${a.trip.trip_date}${a.trip.start_time}`.localeCompare(`${b.trip.trip_date}${b.trip.start_time}`)
+            * (a.trip.status === 'completed' ? -1 : 1))[0];
+    return pick ? { legId: pick.id, tripId: pick.trip.id } : null;
+};
+
+/**
+ * A request on a shared trip: the car's position, this passenger's own stops, how many
+ * stops come before theirs and an ETA through them. The car's path is shown only from
+ * this passenger's pickup, so they don't see where the others were collected.
+ */
+const sendSharedTracking = async (req, res, request, { legId, tripId }) => {
+    const trip = await loadTrip(tripId);
+    const live = trip.legs.filter((l) => l.status !== 'cancelled');
+    const liveIds = new Set(live.map((l) => l.id));
+    const stops = trip.stops.filter((s) => liveIds.has(s.leg_id));
+    const myLegs = live.filter((l) => l.request_id === request.id);
+    const myLeg = myLegs.find((l) => l.id === legId) || myLegs[0];
+    const myStops = stops.filter((s) => myLegs.some((l) => l.id === s.leg_id));
+    const isOffice = ['admin', 'registrar'].includes(req.profile.role);
+
+    const clock = tripClock(trip);
+    const since = myLeg?.picked_up_at;
+    const after = req.query.after && !Number.isNaN(Date.parse(req.query.after)) ? new Date(req.query.after).toISOString() : undefined;
+    const lastMap = await store.latestPoints([trip.id], 'trip_id');
+    const last = lastMap[trip.id] || null;
+    let points = [];
+    if (trip.status !== 'planned' && (since || isOffice)) {
+        const from = isOffice ? trip.started_at : since;
+        const until = myLeg?.dropped_at && !isOffice ? myLeg.dropped_at : undefined;
+        points = await store.loadPoints(trip.id, { by: 'trip_id', from: after ? undefined : from, after, until });
+        if (after && from) points = points.filter((p) => p.recorded_at >= from);
+    }
+
+    // Stops still to do before this passenger's next one, and the time to get there
+    const next = myStops.find((s) => !s.done_at);
+    const ahead = next ? stops.filter((s) => !s.done_at && s.seq < next.seq) : [];
+    let eta = null;
+    if (next && last && trip.status === 'in_progress') {
+        const path = [last, ...ahead, next];
+        try {
+            const m = await matrix(path);
+            const mins = path.slice(1).reduce((sum, _p, i) => sum + m.min[i][i + 1], 0) + ahead.length * 3;
+            eta = { seconds: Math.round(mins * 60), estimated: m.estimated };
+        } catch { eta = null; }
+    }
+    const lastShown = since || isOffice || trip.status === 'in_progress' ? last : null;
+    res.json({
+        success: true,
+        shared: {
+            trip_id: trip.id,
+            trip_number: trip.trip_number,
+            status: trip.status,
+            vehicle: trip.vehicle && { vehicle_number: trip.vehicle.vehicle_number, vehicle_type: trip.vehicle.vehicle_type },
+            driver: trip.driver && { full_name: trip.driver.full_name, phone: trip.driver.phone },
+            my_stops: myStops.map((s) => ({ id: s.id, kind: s.kind, seq: s.seq, address: s.address, lat: s.lat, lng: s.lng, planned_at: s.planned_at, done_at: s.done_at, leg: myLegs.find((l) => l.id === s.leg_id)?.leg })),
+            next_stop: next ? { id: next.id, kind: next.kind } : null,
+            stops_before: ahead.length,
+            eta,
+            others: live.filter((l) => l.request_id !== request.id).reduce((n, l) => n + l.persons, 0),
+            my_leg: myLeg ? { leg: myLeg.leg, status: myLeg.status, picked_up_at: myLeg.picked_up_at, dropped_at: myLeg.dropped_at, billed_km: myLeg.billed_km } : null,
+        },
+        trip: {
+            id: request.id,
+            request_number: request.request_number,
+            current_status: request.current_status,
+            trip_started_at: myLeg?.picked_up_at || null,
+            pickup: next?.kind === 'drop' || !next ? (myStops.find((s) => s.kind === 'pickup') || null) : next,
+            destination: myStops.find((s) => s.kind === 'drop' && (!next || s.seq >= next.seq)) || myStops.filter((s) => s.kind === 'drop').pop() || null,
+            place_of_visit: request.place_of_visit,
+            gps: { distance_km: myLeg?.billed_km ?? null, points: trip.gps_points, gap_minutes: trip.gps_gap_minutes, meter_km: request.total_distance, meter_mismatch: trip.gps_meter_mismatch },
+            ...windowInfo(clock),
+        },
+        state: myLeg && ['dropped', 'no_show'].includes(myLeg.status) ? 'ended'
+            : (trip.status === 'in_progress' && myLeg?.status === 'planned' && liveState(clock, last?.recorded_at) === 'on_trip'
+                ? 'on_the_way' : liveState(clock, last?.recorded_at)),
+        last_point: lastShown,
+        points,
+    });
+};
 
 /**
  * GET /tracking/trips/:id[?after=<time>]
@@ -142,6 +277,9 @@ router.get('/trips/:id', async (req, res) => {
             allowed = !!driver && driver.id === trip.driver_id;
         }
         if (!allowed) return fail(res, 403, 'You cannot see this trip');
+
+        const shared = await sharedTripOf(id);
+        if (shared) return sendSharedTracking(req, res, trip, shared);
 
         const after = req.query.after && !Number.isNaN(Date.parse(req.query.after)) ? new Date(req.query.after).toISOString() : undefined;
         const points = await store.loadPoints(id, { after });
@@ -175,6 +313,41 @@ router.get('/trips/:id', async (req, res) => {
     }
 });
 
+// Shared trips for the fleet map, in the same shape as single trips (keyed by trip id)
+const fleetSharedTrips = async () => {
+    const { data: rows } = await supabaseAdmin.from('trips').select('id').in('status', ['planned', 'in_progress']);
+    if (!rows?.length) return [];
+    const loaded = (await Promise.all(rows.map((r) => loadTrip(r.id)))).filter(Boolean);
+    const last = await store.latestPoints(loaded.map((t) => t.id), 'trip_id');
+    const now = new Date();
+    return loaded.map((t) => {
+        const live = t.legs.filter((l) => l.status !== 'cancelled');
+        const stops = t.stops.filter((s) => live.some((l) => l.id === s.leg_id));
+        const next = stops.find((s) => !s.done_at);
+        const clock = tripClock(t);
+        return {
+            request_id: null,
+            trip_id: t.id,
+            request_number: t.trip_number,
+            shared: true,
+            passengers: live.map((l) => ({ request_number: l.request?.request_number, name: l.request?.user?.full_name, leg: l.leg, status: l.status })),
+            current_status: clock.current_status,
+            state: liveState(clock, last[t.id]?.recorded_at, now),
+            place_of_visit: `${live.length} journey${live.length === 1 ? '' : 's'}${next ? ` · next: ${next.kind} ${next.address || ''}` : ''}`,
+            date_of_visit: t.trip_date,
+            time_of_visit: t.start_time,
+            driver: { name: t.driver?.full_name, phone: t.driver?.phone },
+            requester: null,
+            vehicle: t.vehicle ? { id: t.vehicle.id, vehicle_number: t.vehicle.vehicle_number, vehicle_type: t.vehicle.vehicle_type } : null,
+            pickup: next ? { address: next.address, lat: next.lat, lng: next.lng } : null,
+            destination: stops.length ? { address: stops[stops.length - 1].address, lat: stops[stops.length - 1].lat, lng: stops[stops.length - 1].lng } : null,
+            stops: stops.map((s) => ({ seq: s.seq, kind: s.kind, address: s.address, lat: s.lat, lng: s.lng, done_at: s.done_at })),
+            last_point: last[t.id],
+            ...windowInfo(clock),
+        };
+    });
+};
+
 /**
  * GET /tracking/fleet  (Admin only)
  * Every assigned or running trip, with its driver, vehicle, live state and last position.
@@ -187,11 +360,14 @@ router.get('/fleet', async (req, res) => {
             .in('current_status', ['vehicle_assigned', 'in_progress'])
             .order('date_of_visit', { ascending: true });
         if (error) throw error;
+        const sharedIds = await requestsInTrips(trips.map((t) => t.id));
+        const singles = trips.filter((t) => !sharedIds.has(t.id));
+        const sharedTrips = await fleetSharedTrips();
 
         // Requests have no database link to vehicles, so look them up by id
-        const vehicleIds = [...new Set(trips.map((t) => t.vehicle_id).filter(Boolean))];
+        const vehicleIds = [...new Set(singles.map((t) => t.vehicle_id).filter(Boolean))];
         const [last, { data: vehicles }] = await Promise.all([
-            store.latestPoints(trips.map((t) => t.id)),
+            store.latestPoints(singles.map((t) => t.id)),
             vehicleIds.length
                 ? supabaseAdmin.from('vehicles').select('id, vehicle_number, vehicle_type').in('id', vehicleIds)
                 : Promise.resolve({ data: [] }),
@@ -201,7 +377,7 @@ router.get('/fleet', async (req, res) => {
         res.json({
             success: true,
             server_time: now.toISOString(),
-            trips: trips.map((t) => ({
+            trips: [...sharedTrips, ...singles.map((t) => ({
                 request_id: t.id,
                 request_number: t.request_number,
                 current_status: t.current_status,
@@ -216,7 +392,7 @@ router.get('/fleet', async (req, res) => {
                 destination: t.destination_lat != null ? { address: t.destination_address, lat: t.destination_lat, lng: t.destination_lng } : null,
                 last_point: last[t.id],
                 ...windowInfo(t),
-            })),
+            }))],
         });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });

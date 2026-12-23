@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverService';
 import DriverTripModal from '../../components/driver/DriverTripModal';
+import SharedTripList from '../../components/driver/SharedTripList';
 import toast from 'react-hot-toast';
 
 const fmtDate = (d) => {
@@ -151,7 +152,8 @@ const MyAssignments = () => {
   const [selectedTripForCompletion, setSelectedTripForCompletion] = useState(null);
 
   const driverRecord = data?.driver;
-  const assignments = data?.trips || [];
+  // Requests on a shared trip (or with a return) are run from the trip's stop list above
+  const assignments = (data?.trips || []).filter((t) => !(t.in_shared_trip && ['vehicle_assigned', 'in_progress'].includes(t.current_status)));
 
   const fetchDriverData = useCallback(async () => {
     if (!profile) return;
@@ -262,6 +264,8 @@ const MyAssignments = () => {
             ))}
           </div>
         </div>
+
+        <SharedTripList showDone onChanged={fetchDriverData} />
 
         {/* ── Trip List ── */}
         <div className="space-y-3">
