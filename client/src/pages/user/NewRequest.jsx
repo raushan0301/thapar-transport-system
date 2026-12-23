@@ -17,6 +17,7 @@ import { ROLES, firstStatusFor } from '../../utils/constants';
 import TripLocationPicker from '../../components/maps/TripLocationPicker';
 import JourneyOptions, { emptyJourney, journeyToFields, validateJourney } from '../../components/requests/JourneyOptions';
 import { pinsToFields } from '../../utils/tripPins';
+import JoinCarPicker from '../../components/requests/JoinCarPicker';
 
 const NewRequest = () => {
   const navigate = useNavigate();
@@ -29,6 +30,8 @@ const NewRequest = () => {
   // Pickup and destination pins on the map
   const [pins, setPins] = useState({ pickup: null, destination: null });
   const [journey, setJourney] = useState(emptyJourney);
+  // A planned shared car the requester asks to join (a wish; the Admin adds it)
+  const [joinTripId, setJoinTripId] = useState(null);
   const [formData, setFormData] = useState({
     department: profile?.department || '',
     designation: profile?.designation || '',
@@ -119,6 +122,7 @@ const NewRequest = () => {
         is_editable: true,
         ...pinsToFields(pins),
         ...journeyToFields(journey),
+        ...(joinTripId && journey.share_ok !== false ? { join_trip_id: joinTripId } : {}),
       };
 
       const { data: request, error } = await createRequest(requestData);
@@ -205,6 +209,20 @@ const NewRequest = () => {
                     errors={{ return_date: errors.return_date, return_time: errors.return_time }}
                     outDate={formData.date_of_visit}
                     destination={pins.destination}
+                  />
+                </div>
+
+                {/* A car already going this way */}
+                <div className="mt-6">
+                  <JoinCarPicker
+                    date={formData.date_of_visit}
+                    time={formData.time_of_visit}
+                    pickup={pins.pickup}
+                    destination={pins.destination}
+                    persons={parseInt(formData.number_of_persons, 10) || 1}
+                    shareOk={journey.share_ok !== false}
+                    value={joinTripId}
+                    onChange={setJoinTripId}
                   />
                 </div>
 

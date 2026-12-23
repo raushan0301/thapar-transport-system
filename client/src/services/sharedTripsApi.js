@@ -10,6 +10,7 @@ export const createSharedTrip = ({ legs, order, vehicleId, driverId }) =>
   send('POST', '/trips', { legs, order, vehicle_id: vehicleId, driver_id: driverId });
 export const removeTripLeg = (tripId, legId, reason) => send('POST', `/trips/${tripId}/remove-leg`, { leg_id: legId, reason });
 export const cancelSharedTrip = (tripId, reason) => send('POST', `/trips/${tripId}/cancel`, { reason });
+export const addRequestToTrip = (tripId, requestId) => send('POST', `/trips/${tripId}/add-request`, { request_id: requestId });
 export const fetchSharedTrip = (tripId) => send('GET', `/trips/${tripId}`).then((d) => d.trip);
 
 // ── Driver ─────────────────────────────────────────────────────────────────
@@ -25,6 +26,14 @@ export const finishSharedTrip = (tripId, { closingMeter, photo, remarks }) =>
   send('POST', `/trips/${tripId}/finish`, { closing_meter: closingMeter, photo, remarks });
 
 // ── Requester ──────────────────────────────────────────────────────────────
+// Planned shared cars a new journey could join (no names of others)
+export const fetchJoinableCars = ({ date, time, pickup, destination, persons }) => {
+  const q = new URLSearchParams({
+    date, time, persons: String(persons || 1),
+    pickup_lat: pickup.lat, pickup_lng: pickup.lng, dest_lat: destination.lat, dest_lng: destination.lng,
+  });
+  return send('GET', `/trips/joinable?${q}`).then((d) => d.cars || []);
+};
 export const sendReturnStatus = (requestId, status, minutes) =>
   send('POST', '/trips/return-status', { request_id: requestId, status, minutes });
 

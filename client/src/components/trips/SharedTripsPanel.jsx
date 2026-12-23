@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
-import { Users, ArrowLeftRight, Route, MapPin, Flag, Trash2, XCircle, Clock, Leaf } from 'lucide-react';
+import { Users, ArrowLeftRight, Route, MapPin, Flag, Trash2, XCircle, Clock, Leaf, CarFront } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Button from '../common/Button';
 import {
-  removeTripLeg, cancelSharedTrip, IST_DATE_TIME, IST_TIME, LEG_LABEL, TRIP_STATUS, LEG_STATUS,
+  removeTripLeg, cancelSharedTrip, addRequestToTrip, IST_DATE_TIME, IST_TIME, LEG_LABEL, TRIP_STATUS, LEG_STATUS,
 } from '../../services/sharedTripsApi';
 
 /**
  * Vehicle Assignment, shared trips part:
+ *   - "Wants to join a car": approved requests whose requester picked a planned car
  *   - "Can share": groups of journeys the planner thinks fit one car
  *   - "Returns to arrange": return journeys with no car yet, with wait / come back advice
  *   - "Planned trips": trips not finished yet, with their stops; split or cancel
@@ -28,6 +29,7 @@ const SharedTripsPanel = ({ data, onPlan, onChanged }) => {
   if (!data) return null;
   const byKey = Object.fromEntries(data.open.map((l) => [l.key, l]));
   const returns = data.open.filter((l) => l.leg === 'return');
+  const joiners = data.open.filter((l) => l.join);
 
   const takeOff = async (trip, leg) => {
     const reason = window.prompt(`Take ${leg.request?.request_number} off ${trip.trip_number}? Reason (optional):`, '');
@@ -50,8 +52,35 @@ const SharedTripsPanel = ({ data, onPlan, onChanged }) => {
     } catch (err) { toast.error(err.message); } finally { setBusy(null); }
   };
 
+  const addToTrip = async (l) => {
+    setBusy(l.key);
+    try {
+      const res = await addRequestToTrip(l.join.trip_id, l.request_id);
+      toast.success(res.moved ? `${res.message}. ${res.moved} other passenger(s) told their new pickup time.` : res.message);
+    } catch (err) { toast.error(err.message); } finally { setBusy(null); onChanged(); }
+  };
+
   return (
     <div className="space-y-6 mb-6">
+      {joiners.length > 0 && (
+        <Section icon={CarFront} title="Wants to join a car" hint="The requester chose a planned car going their way. Adding re-plans that car's stops; others are told if their pickup time moves.">
+          <div className="divide-y divide-gray-100">
+            {joiners.map((l) => (
+              <div key={l.key} className="py-3 flex flex-wrap items-center gap-3 text-sm">
+                <span className="font-semibold text-blue-700">{l.request_number}</span>
+                <span className="text-gray-800">{l.requester}</span>
+                <span className="text-gray-600 flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{IST_DATE_TIME(l.at)}</span>
+                <span className="text-gray-500 truncate max-w-xs">→ {l.to?.address?.split(',')[0]}</span>
+                <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">wants to join {l.join.trip_number}</span>
+                <div className="ml-auto">
+                  <Button variant="primary" size="sm" disabled={busy === l.key} onClick={() => addToTrip(l)}>Add to {l.join.trip_number}</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
       {data.suggestions.length > 0 && (
         <Section icon={Users} title="Can share" hint="Journeys starting within 30 minutes of each other, each person travelling at most 20% (never over 5 km) more than alone.">
           <div className="grid gap-3 md:grid-cols-2">
