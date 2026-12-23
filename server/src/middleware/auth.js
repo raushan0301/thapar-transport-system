@@ -10,6 +10,39 @@ const claimedUserId = (token) => {
     }
 };
 
+// A sign-in that was just checked is remembered for a short while, so a page that makes
+// several requests checks it with Supabase once instead of on every request (the server
+// is far from the database, so each check costs a round trip). A token past its expiry
+// is never reused, and a role change reaches the server within CHECKED_FOR_MS.
+const CHECKED_FOR_MS = 30 * 1000;
+const MAX_REMEMBERED = 2000;
+const checked = new Map(); // token -> { user, profile, until }
+
+const tokenExpiry = (token) => {
+    try {
+        return (JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).exp || 0) * 1000;
+    } catch {
+        return 0;
+    }
+};
+
+const remember = (token, user, profile) => {
+    if (checked.size >= MAX_REMEMBERED) checked.delete(checked.keys().next().value); // oldest first
+    checked.set(token, { user, profile, until: Math.min(Date.now() + CHECKED_FOR_MS, tokenExpiry(token)) });
+};
+
+const recall = (token) => {
+    const hit = checked.get(token);
+    if (!hit) return null;
+    if (hit.until <= Date.now()) { checked.delete(token); return null; }
+    return hit;
+};
+
+/** Forget a user's remembered sign-ins, after their profile changes on the server. */
+const forgetUser = (userId) => {
+    for (const [token, hit] of checked) if (hit.user.id === userId) checked.delete(token);
+};
+
 /**
  * Middleware to verify Supabase JWT token
  */
@@ -25,6 +58,14 @@ const verifyToken = async (req, res, next) => {
         }
 
         const token = authHeader.substring(7); // Remove 'Bearer ' prefix
+
+        const known = recall(token);
+        if (known) {
+            req.user = known.user;
+            req.profile = known.profile;
+            req.token = token;
+            return next();
+        }
 
         // Use Admin client if available to bypass RLS
         const db = require('../config/database').supabaseAdmin || supabase;
@@ -55,6 +96,8 @@ const verifyToken = async (req, res, next) => {
             require('../utils/logger').error(`Auth Error: Profile not found for user ${user.id}. Ensure user exists in 'users' table.`);
             throw new ApiError(404, `User profile not found in database for ID: ${user.id}`);
         }
+
+        remember(token, user, profile);
 
         // Attach user and profile to request
         req.user = user;
@@ -100,5 +143,6 @@ const optionalAuth = async (req, res, next) => {
 
 module.exports = {
     verifyToken,
+    forgetUser,
     optionalAuth
 };

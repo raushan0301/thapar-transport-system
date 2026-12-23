@@ -127,17 +127,19 @@ router.get('/my-schedule', async (req, res) => {
     try {
         const driver = await myDriverRecord(req.user.id);
         if (!driver) return fail(res, 403, 'Only drivers have a tracking schedule');
-        const { data, error } = await supabaseAdmin.from('transport_requests')
-            .select(TRIP_FIELDS)
-            .eq('driver_id', driver.id)
-            .in('current_status', ['vehicle_assigned', 'in_progress'])
-            .order('date_of_visit', { ascending: true });
+        const [{ data, error }, { data: sharedTrips }] = await Promise.all([
+            supabaseAdmin.from('transport_requests')
+                .select(TRIP_FIELDS)
+                .eq('driver_id', driver.id)
+                .in('current_status', ['vehicle_assigned', 'in_progress'])
+                .order('date_of_visit', { ascending: true }),
+            supabaseAdmin.from('trips')
+                .select('id, trip_number, status, trip_date, start_time, started_at')
+                .eq('driver_id', driver.id).in('status', ['planned', 'in_progress']),
+        ]);
         if (error) throw error;
         const now = new Date();
         const shared = await requestsInTrips(data.map((t) => t.id));
-        const { data: sharedTrips } = await supabaseAdmin.from('trips')
-            .select('id, trip_number, status, trip_date, start_time, started_at')
-            .eq('driver_id', driver.id).in('status', ['planned', 'in_progress']);
         res.json({
             success: true,
             server_time: now.toISOString(),
@@ -310,18 +312,20 @@ router.get('/trips/:id', async (req, res) => {
     try {
         const { id } = req.params;
         if (!UUID.test(id)) return fail(res, 404, 'Trip not found');
-        const { data: trip } = await supabaseAdmin.from('transport_requests').select(TRIP_FIELDS).eq('id', id).maybeSingle();
+        const role = req.profile.role;
+        const office = ['admin', 'registrar'].includes(role);
+        // Read together; nothing is sent until the permission check below passes
+        const [{ data: trip }, driver, shared] = await Promise.all([
+            supabaseAdmin.from('transport_requests').select(TRIP_FIELDS).eq('id', id).maybeSingle(),
+            office ? null : myDriverRecord(req.user.id),
+            sharedTripOf(id),
+        ]);
         if (!trip) return fail(res, 404, 'Trip not found');
 
-        const role = req.profile.role;
-        let allowed = ['admin', 'registrar'].includes(role) || trip.user_id === req.user.id;
-        if (!allowed && trip.driver_id) {
-            const driver = await myDriverRecord(req.user.id);
-            allowed = !!driver && driver.id === trip.driver_id;
-        }
+        let allowed = office || trip.user_id === req.user.id;
+        if (!allowed && trip.driver_id) allowed = !!driver && driver.id === trip.driver_id;
         if (!allowed) return fail(res, 403, 'You cannot see this trip');
 
-        const shared = await sharedTripOf(id);
         if (shared) return sendSharedTracking(req, res, trip, shared);
 
         const after = req.query.after && !Number.isNaN(Date.parse(req.query.after)) ? new Date(req.query.after).toISOString() : undefined;
@@ -403,9 +407,8 @@ router.get('/fleet', async (req, res) => {
             .in('current_status', ['vehicle_assigned', 'in_progress'])
             .order('date_of_visit', { ascending: true });
         if (error) throw error;
-        const sharedIds = await requestsInTrips(trips.map((t) => t.id));
+        const [sharedIds, sharedTrips] = await Promise.all([requestsInTrips(trips.map((t) => t.id)), fleetSharedTrips()]);
         const singles = trips.filter((t) => !sharedIds.has(t.id));
-        const sharedTrips = await fleetSharedTrips();
 
         // Requests have no database link to vehicles, so look them up by id
         const vehicleIds = [...new Set(singles.map((t) => t.vehicle_id).filter(Boolean))];

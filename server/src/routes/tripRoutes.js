@@ -155,40 +155,41 @@ router.get('/open', handle(async (req, res) => {
         .in('current_status', [...NEEDS_CAR, ...ON_THE_WAY])
         .order('date_of_visit', { ascending: true });
     if (error) throw error;
-    const taken = await activeLegs(requests.map((r) => r.id));
-    // Single (old-style) assignments are on their way already; only their returns can be open
+    // Relevant requests decide the rest; everything below that doesn't depend on
+    // something else is fetched at the same time, so the page waits once, not five times.
     const relevant = requests.filter((r) => NEEDS_CAR.includes(r.current_status) || r.journey === 'return');
+    const wishIds = [...new Set(relevant.map((r) => r.join_trip_id).filter(Boolean))];
+    const [taken, { data: wishTrips }, { data: vehicles }, { data: planned }] = await Promise.all([
+        activeLegs(requests.map((r) => r.id)),
+        wishIds.length ? db.from('trips').select('id, trip_number, status').in('id', wishIds) : { data: [] },
+        db.from('vehicles').select('capacity'),
+        db.from('trips')
+            .select('*, vehicle:vehicles(vehicle_number, vehicle_type, capacity), driver:drivers(full_name, phone)')
+            .in('status', ['planned', 'in_progress']).order('trip_date').order('start_time'),
+    ]);
+    // Single (old-style) assignments are on their way already; only their returns can be open
     const open = openLegsOf(relevant, taken);
 
     // "Wants to join TP-…": only while that car is still planned
-    const wishIds = [...new Set(relevant.map((r) => r.join_trip_id).filter(Boolean))];
-    const { data: wishTrips } = wishIds.length
-        ? await db.from('trips').select('id, trip_number, status').in('id', wishIds) : { data: [] };
     const wishTrip = Object.fromEntries((wishTrips || []).map((t) => [t.id, t]));
-    for (const t of wishTrips || []) {
-        // eslint-disable-next-line no-await-in-loop
-        if (t.status !== 'planned') await dropJoinWishes(t.id, t.trip_number, t.status === 'cancelled' ? 'was cancelled' : 'has already left');
-    }
+    await Promise.all((wishTrips || []).filter((t) => t.status !== 'planned')
+        .map((t) => dropJoinWishes(t.id, t.trip_number, t.status === 'cancelled' ? 'was cancelled' : 'has already left')));
     const joinOf = Object.fromEntries(relevant.filter((r) => wishTrip[r.join_trip_id]?.status === 'planned')
         .map((r) => [r.id, { trip_id: r.join_trip_id, trip_number: wishTrip[r.join_trip_id].trip_number }]));
 
-    const { data: vehicles } = await db.from('vehicles').select('capacity');
     const maxSeats = Math.max(1, ...(vehicles || []).map((v) => (Number(v.capacity) || 1) - 1));
-    const suggestions = await planner.suggestGroups(open, { maxSeats });
 
-    // Wait or come back, for returns not planned yet
-    const waits = {};
-    for (const r of relevant.filter((x) => x.journey === 'return')) {
+    // Wait or come back, for returns not planned yet (each asks the router; all at once)
+    const waitFor = relevant.filter((x) => x.journey === 'return').map((r) => {
         const [out, back] = planner.legsOfRequest(r);
-        if (out && back && !taken[back.key]) {
-            // eslint-disable-next-line no-await-in-loop
-            waits[r.id] = await planner.waitAdvice(out, back);
-        }
-    }
+        return out && back && !taken[back.key] ? [r.id, out, back] : null;
+    }).filter(Boolean);
+    const [suggestions, waitList] = await Promise.all([
+        planner.suggestGroups(open, { maxSeats }),
+        Promise.all(waitFor.map(([, out, back]) => planner.waitAdvice(out, back))),
+    ]);
+    const waits = Object.fromEntries(waitFor.map(([id], i) => [id, waitList[i]]));
 
-    const { data: planned } = await db.from('trips')
-        .select('*, vehicle:vehicles(vehicle_number, vehicle_type, capacity), driver:drivers(full_name, phone)')
-        .in('status', ['planned', 'in_progress']).order('trip_date').order('start_time');
     const tripIds = (planned || []).map((t) => t.id);
     const [{ data: tripLegs }, { data: tripStops }] = tripIds.length ? await Promise.all([
         db.from('trip_legs').select('id, trip_id, request_id, leg, persons, status, request:transport_requests(request_number, place_of_visit, user:users!transport_requests_user_id_fkey(full_name))')
@@ -664,10 +665,10 @@ router.get('/mine', handle(async (req, res) => {
         .or(`status.in.(planned,in_progress),and(status.eq.completed,ended_at.gte.${new Date(Date.now() - 7 * 86400000).toISOString()})`)
         .order('trip_date').order('start_time');
     if (error) throw error;
-    const loaded = await Promise.all(data.map((t) => trips.loadTrip(t.id)));
-    const { data: expenses } = data.length
-        ? await db.from('trip_expenses').select('*').in('trip_id', data.map((t) => t.id)).order('created_at')
-        : { data: [] };
+    const [loaded, { data: expenses }] = await Promise.all([
+        Promise.all(data.map((t) => trips.loadTrip(t.id))),
+        data.length ? db.from('trip_expenses').select('*').in('trip_id', data.map((t) => t.id)).order('created_at') : { data: [] },
+    ]);
     res.json({
         success: true,
         trips: loaded.filter(Boolean).map((t) => ({ ...driverView(t), expenses: (expenses || []).filter((e) => e.trip_id === t.id) })),
@@ -926,13 +927,16 @@ router.post('/return-status', handle(async (req, res) => {
 
 router.get('/:id', handle(async (req, res) => {
     if (!UUID.test(req.params.id)) return fail(res, 404, 'Trip not found');
-    const trip = await trips.loadTrip(req.params.id);
+    const office = isOffice(req);
+    const [trip, me, { data: expenses }] = await Promise.all([
+        trips.loadTrip(req.params.id),
+        office ? null : trips.myDriver(req.user.id),
+        office ? db.from('trip_expenses').select('*').eq('trip_id', req.params.id).order('created_at') : { data: null },
+    ]);
     if (!trip) return fail(res, 404, 'Trip not found');
-    if (isOffice(req)) {
-        const { data: expenses } = await db.from('trip_expenses').select('*').eq('trip_id', trip.id).order('created_at');
+    if (office) {
         return res.json({ success: true, trip: { ...driverView(trip), all_legs: trip.legs, expenses: expenses || [] } });
     }
-    const me = await trips.myDriver(req.user.id);
     if (me && me.id === trip.driver_id) return res.json({ success: true, trip: driverView(trip) });
 
     // A passenger: their own journeys and stops, and how many others share the car

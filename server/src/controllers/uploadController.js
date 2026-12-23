@@ -229,6 +229,7 @@ const uploadProfileImageController = async (req, res, next) => {
         if (error) {
             console.error('Failed to update avatar_url in users table:', error);
         }
+        require('../middleware/auth').forgetUser(req.user.id);
 
         successResponse(res, {
             avatar_url: avatarUrl

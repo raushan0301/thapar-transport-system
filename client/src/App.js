@@ -1,11 +1,29 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
 import AppRoutes from './routes/AppRoutes';
-import DriverLocationSharing from './components/driver/DriverLocationSharing';
-import AppUpdateNotice from './components/driver/AppUpdateNotice';
+
+// Driver-only parts (GPS sharing, app updates) are downloaded only for drivers and
+// inside the Android app, so everyone else's first load stays small.
+const DriverLocationSharing = lazy(() => import('./components/driver/DriverLocationSharing'));
+const AppUpdateNotice = lazy(() => import('./components/driver/AppUpdateNotice'));
+const inDriverApp = Boolean(window.Capacitor?.isNativePlatform?.());
+
+const DriverExtras = () => {
+  const { profile } = useAuth();
+  const isDriver = profile?.role === 'driver';
+  if (!isDriver && !inDriverApp) return null;
+  return (
+    <Suspense fallback={null}>
+      {/* Drivers on the website share their location during a trip's tracking window */}
+      {isDriver && <DriverLocationSharing />}
+      {/* Driver app: tells drivers when a newer APK is available */}
+      {(inDriverApp || isDriver) && <AppUpdateNotice />}
+    </Suspense>
+  );
+};
 
 function App() {
   return (
@@ -13,10 +31,7 @@ function App() {
       <AuthProvider>
         <NotificationProvider>
           <AppRoutes />
-          {/* Drivers on the website share their location during a trip's tracking window */}
-          <DriverLocationSharing />
-          {/* Driver app: tells drivers when a newer APK is available */}
-          <AppUpdateNotice />
+          <DriverExtras />
           <Toaster
             position="top-right"
             toastOptions={{

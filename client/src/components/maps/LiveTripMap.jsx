@@ -4,8 +4,9 @@ import { Navigation, LocateFixed, Clock, Route as RouteIcon, Wifi, WifiOff } fro
 import { TILE_URL, TILE_ATTRIBUTION, DEFAULT_CENTER, pickupIcon, destinationIcon, metresBetween } from './mapBasics';
 import AnimatedCar from './AnimatedCar';
 import {
-  fetchTripTracking, roadRoute, connectLive, releaseLive, STATE_INFO, formatEta, formatKm, timeAgo,
+  fetchTripTracking, roadRoute, STATE_INFO, formatEta, formatKm, timeAgo,
 } from '../../services/trackingApi';
+import { connectLive, releaseLive } from '../../services/liveSocket';
 
 const ROUTE_REFRESH_MS = 60 * 1000;
 const ROUTE_REFRESH_METRES = 300;

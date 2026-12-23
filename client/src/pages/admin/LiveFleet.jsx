@@ -7,8 +7,9 @@ import DashboardLayout from '../../components/layout/DashboardLayout';
 import AnimatedCar from '../../components/maps/AnimatedCar';
 import { TILE_URL, TILE_ATTRIBUTION, DEFAULT_CENTER, pickupIcon, destinationIcon } from '../../components/maps/mapBasics';
 import {
-  fetchFleet, connectLive, releaseLive, deleteGpsHistory, STATE_INFO, timeAgo,
+  fetchFleet, deleteGpsHistory, STATE_INFO, timeAgo,
 } from '../../services/trackingApi';
+import { connectLive, releaseLive } from '../../services/liveSocket';
 
 const FILTERS = [
   { key: 'all', label: 'All' },

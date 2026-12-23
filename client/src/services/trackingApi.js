@@ -1,13 +1,7 @@
-import { io } from 'socket.io-client';
 import api from './api';
-import { supabase } from './supabase';
 
 // Live tracking and map helpers. Everything goes through our own server, so the
 // website doesn't depend on Supabase or a map provider for this.
-
-let apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001/api/v1';
-if (!apiBase.includes('/api/v1')) apiBase = `${apiBase.replace(/\/$/, '')}/api/v1`;
-const serverOrigin = new URL(apiBase).origin;
 
 const data = (promise) => promise.then((res) => res.data);
 
@@ -30,36 +24,6 @@ export const pointsBody = (key, points) => (String(key).startsWith('trip:')
   : { request_id: key, points });
 export const sendPoints = (key, points) => data(api.post('/tracking/points', pointsBody(key, points)));
 export const deleteGpsHistory = (before) => data(api.delete('/tracking/history', { params: { before } }));
-
-// ── Live updates (one shared connection for the whole tab) ─────────────────
-let socket = null;
-let users = 0;
-
-export const connectLive = () => {
-  users += 1;
-  if (!socket) {
-    socket = io(serverOrigin, {
-      path: '/socket.io',
-      transports: ['websocket', 'polling'],
-      // Sends the current sign-in on every (re)connect, so an expired token is refreshed
-      auth: async (cb) => {
-        const { data: { session } } = await supabase.auth.getSession();
-        cb({ token: session?.access_token });
-      },
-      reconnectionDelay: 2000,
-      reconnectionDelayMax: 15000,
-    });
-  }
-  return socket;
-};
-
-export const releaseLive = () => {
-  users = Math.max(0, users - 1);
-  if (users === 0 && socket) {
-    socket.close();
-    socket = null;
-  }
-};
 
 /** Live state labels and colours, used by every map. */
 export const STATE_INFO = {
