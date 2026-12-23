@@ -73,7 +73,7 @@ const SharedTripsPanel = ({ data, onPlan, onChanged }) => {
                 <span className="text-gray-500 truncate max-w-xs">→ {l.to?.address?.split(',')[0]}</span>
                 <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">wants to join {l.join.trip_number}</span>
                 <div className="ml-auto">
-                  <Button variant="primary" size="sm" disabled={busy === l.key} onClick={() => addToTrip(l)}>Add to {l.join.trip_number}</Button>
+                  <Button variant="primary" size="sm" loading={busy === l.key} disabled={!!busy} onClick={() => addToTrip(l)}>{busy === l.key ? 'Adding… re-planning the stops' : `Add to ${l.join.trip_number}`}</Button>
                 </div>
               </div>
             ))}

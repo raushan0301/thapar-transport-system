@@ -34,6 +34,8 @@ export const fetchJoinableCars = ({ date, time, pickup, destination, persons }) 
   });
   return send('GET', `/trips/joinable?${q}`).then((d) => d.cars || []);
 };
+// The planned car this request asked to join, if any
+export const fetchJoinWish = (requestId) => send('GET', `/trips/join-wish/${requestId}`).then((d) => d.wish || null);
 export const sendReturnStatus = (requestId, status, minutes) =>
   send('POST', '/trips/return-status', { request_id: requestId, status, minutes });
 

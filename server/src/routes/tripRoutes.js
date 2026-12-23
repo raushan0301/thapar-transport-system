@@ -503,6 +503,22 @@ router.get('/joinable', handle(async (req, res) => {
     res.json({ success: true, cars });
 }));
 
+// For the request page: the car this request asked to join, if any (own requests, or the office)
+router.get('/join-wish/:requestId', handle(async (req, res) => {
+    const requestId = String(req.params.requestId || '');
+    if (!UUID.test(requestId)) return fail(res, 400, 'Unknown request');
+    const { data: request, error } = await db.from('transport_requests').select('id, user_id, join_trip_id').eq('id', requestId).maybeSingle();
+    if (error) throw error;
+    if (!request || (request.user_id !== req.user.id && !isOffice(req))) return fail(res, 404, 'Request not found');
+    if (!request.join_trip_id) return res.json({ success: true, wish: null });
+    const { data: trip } = await db.from('trips').select('trip_number, trip_date, start_time, status').eq('id', request.join_trip_id).maybeSingle();
+    if (!trip) return res.json({ success: true, wish: null });
+    res.json({
+        success: true,
+        wish: { trip_number: trip.trip_number, trip_date: trip.trip_date, start_time: trip.start_time?.slice(0, 5), still_open: trip.status === 'planned' },
+    });
+}));
+
 // Clears join wishes for a trip that can no longer be joined, telling each requester
 const dropJoinWishes = async (tripId, tripNumber, why) => {
     const { data: wishes } = await db.from('transport_requests').update({ join_trip_id: null })

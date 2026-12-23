@@ -1,16 +1,30 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeftRight, ArrowRight, Users, MapPin, Flag, CheckCircle2, Timer, Loader2 } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, Users, MapPin, Flag, CheckCircle2, Timer, Loader2, CarFront } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
-import { sendReturnStatus, fetchSharedTrip, IST_DATE_TIME, LEG_LABEL, LEG_STATUS, TRIP_STATUS } from '../../services/sharedTripsApi';
+import { sendReturnStatus, fetchSharedTrip, fetchJoinWish, IST_DATE_TIME, LEG_LABEL, LEG_STATUS, TRIP_STATUS } from '../../services/sharedTripsApi';
 
 /**
  * On a request page: the journey (one way or return, sharing), and once the Transport
  * Office has planned it, each journey's trip with this passenger's own pickup and drop.
  * Before a return pickup the requester can say "Ready" or "Running late".
  * After a trip, a short note on how the km were shared (no other names).
+ * If the requester asked to join a car already going, where that stands.
  */
+const WAITING_APPROVAL = ['draft', 'pending_head', 'pending_registrar', 'pending_authority', 'pending_admin'];
+const WAITING_CAR = ['pending_vehicle', 'approved_awaiting_vehicle'];
+
+const joinNote = (wish, status) => {
+  if (!wish.still_open) {
+    return { tone: 'amber', title: `The car you asked to join (${wish.trip_number}) is no longer available`, text: 'It has left or was cancelled. You will get a vehicle as usual.' };
+  }
+  const when = `${formatDate(wish.trip_date)} at ${wish.start_time}`;
+  if (WAITING_APPROVAL.includes(status)) {
+    return { tone: 'blue', title: `You asked to join ${wish.trip_number}, leaving ${when}`, text: 'Once your request is approved, the Transport Office adds you to this car. If it has left or is full by then, you get a vehicle as usual.' };
+  }
+  return { tone: 'blue', title: `You asked to join ${wish.trip_number}, leaving ${when}`, text: 'Your request is approved. The Transport Office will add you to this car and tell you your pickup time. If it is full by then, you get a vehicle as usual.' };
+};
 // "You shared TP-2026-0004 with 1 other person. The car drove 150 km …"
 const splitNote = (leg, others) => {
   const t = leg.trip;
@@ -26,21 +40,28 @@ const JourneyCard = ({ request, userId }) => {
   const [sharedWith, setSharedWith] = useState({}); // trip id → other people in the car
   const [late, setLate] = useState('');
   const [busy, setBusy] = useState(null);
+  const [wish, setWish] = useState(null);
 
   const load = useCallback(async () => {
     const { data } = await supabase.from('trip_legs')
       .select('id, trip_id, leg, status, persons, billed_km, picked_up_at, dropped_at, trip:trips(trip_number, status, trip_date, start_time, waits, meter_km, loaded_km), stops:trip_stops(kind, address, planned_at, done_at)')
       .eq('request_id', request.id).neq('status', 'cancelled').order('created_at');
     setLegs(data || []);
+    // A car asked for on New Request, while the request still waits for one
+    if (request.join_trip_id && [...WAITING_APPROVAL, ...WAITING_CAR].includes(request.current_status)) {
+      fetchJoinWish(request.id).then(setWish).catch(() => setWish(null));
+    } else {
+      setWish(null);
+    }
     // How many others were in the car on each finished run
     const done = [...new Set((data || []).filter((l) => l.trip?.status === 'completed').map((l) => l.trip_id))];
     const counts = await Promise.all(done.map((id) => fetchSharedTrip(id).then((t) => [id, t.shared_with]).catch(() => [id, null])));
     setSharedWith(Object.fromEntries(counts));
-  }, [request.id]);
-  useEffect(() => { load(); }, [load, request.current_status]);
+  }, [request.id, request.join_trip_id, request.current_status]);
+  useEffect(() => { load(); }, [load]);
 
   const isReturn = request.journey === 'return';
-  if (!isReturn && request.share_ok !== false && !legs.length) return null;
+  if (!isReturn && request.share_ok !== false && !legs.length && !wish) return null;
 
   const mine = request.user_id === userId;
   const returnLeg = legs.find((l) => l.leg === 'return' && l.status === 'planned' && ['planned', 'in_progress'].includes(l.trip?.status));
@@ -73,6 +94,17 @@ const JourneyCard = ({ request, userId }) => {
           <Users className="w-3.5 h-3.5" />{request.share_ok === false ? 'Not sharing the vehicle' : 'OK to share the vehicle'}
         </span>
       </div>
+
+      {wish && !legs.some((l) => l.leg === 'out') && (() => {
+        const n = joinNote(wish, request.current_status);
+        const cls = n.tone === 'amber' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-blue-50 border-blue-200 text-blue-900';
+        return (
+          <div className={`mb-3 rounded-lg border px-4 py-3 text-sm ${cls}`}>
+            <p className="font-semibold flex items-center gap-2"><CarFront className="w-4 h-4" />{n.title}</p>
+            <p className="mt-0.5 opacity-90">{n.text}</p>
+          </div>
+        );
+      })()}
 
       {legs.length > 0 && (
         <div className="space-y-2">
