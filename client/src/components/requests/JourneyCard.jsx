@@ -3,23 +3,39 @@ import { ArrowLeftRight, ArrowRight, Users, MapPin, Flag, CheckCircle2, Timer, L
 import toast from 'react-hot-toast';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
-import { sendReturnStatus, IST_DATE_TIME, LEG_LABEL, LEG_STATUS, TRIP_STATUS } from '../../services/sharedTripsApi';
+import { sendReturnStatus, fetchSharedTrip, IST_DATE_TIME, LEG_LABEL, LEG_STATUS, TRIP_STATUS } from '../../services/sharedTripsApi';
 
 /**
  * On a request page: the journey (one way or return, sharing), and once the Transport
  * Office has planned it, each journey's trip with this passenger's own pickup and drop.
  * Before a return pickup the requester can say "Ready" or "Running late".
+ * After a trip, a short note on how the km were shared (no other names).
  */
+// "You shared TP-2026-0004 with 1 other person. The car drove 150 km …"
+const splitNote = (leg, others) => {
+  const t = leg.trip;
+  const drove = t.meter_km != null ? ` The car drove ${t.meter_km} km on this run${t.loaded_km != null ? `, ${t.loaded_km} km of it with passengers` : ''}.` : '';
+  const office = ' The Transport Office pays for the km driven with nobody aboard.';
+  if (others == null) return `You are billed ${leg.billed_km} km for this journey.${drove}${office}`;
+  if (others === 0) return `You had the car to yourself on ${t.trip_number}.${drove} You are billed ${leg.billed_km} km, the km with you aboard.${office}`;
+  return `You shared ${t.trip_number} with ${others} other ${others === 1 ? 'person' : 'people'}.${drove} You are billed ${leg.billed_km} km, your share by your own distance.${office}`;
+};
+
 const JourneyCard = ({ request, userId }) => {
   const [legs, setLegs] = useState([]);
+  const [sharedWith, setSharedWith] = useState({}); // trip id → other people in the car
   const [late, setLate] = useState('');
   const [busy, setBusy] = useState(null);
 
   const load = useCallback(async () => {
     const { data } = await supabase.from('trip_legs')
-      .select('id, leg, status, persons, billed_km, picked_up_at, dropped_at, trip:trips(trip_number, status, trip_date, start_time, waits), stops:trip_stops(kind, address, planned_at, done_at)')
+      .select('id, trip_id, leg, status, persons, billed_km, picked_up_at, dropped_at, trip:trips(trip_number, status, trip_date, start_time, waits, meter_km, loaded_km), stops:trip_stops(kind, address, planned_at, done_at)')
       .eq('request_id', request.id).neq('status', 'cancelled').order('created_at');
     setLegs(data || []);
+    // How many others were in the car on each finished run
+    const done = [...new Set((data || []).filter((l) => l.trip?.status === 'completed').map((l) => l.trip_id))];
+    const counts = await Promise.all(done.map((id) => fetchSharedTrip(id).then((t) => [id, t.shared_with]).catch(() => [id, null])));
+    setSharedWith(Object.fromEntries(counts));
   }, [request.id]);
   useEffect(() => { load(); }, [load, request.current_status]);
 
@@ -86,7 +102,10 @@ const JourneyCard = ({ request, userId }) => {
                     <span className="text-gray-500 truncate">· {drop.address?.split(',').slice(0, 2).join(',')}</span>
                   </p>
                 )}
-                {l.leg === 'out' && l.trip?.waits && <p className="text-xs text-amber-700 mt-1">The car waits for you for the return.</p>}
+                {l.leg === 'out' && l.trip?.waits && l.trip?.status !== 'completed' && <p className="text-xs text-amber-700 mt-1">The car waits for you for the return.</p>}
+                {l.trip?.status === 'completed' && l.billed_km != null && (
+                  <p className="text-xs text-gray-600 mt-1.5 border-t border-gray-200 pt-1.5">{splitNote(l, sharedWith[l.trip_id])}</p>
+                )}
               </div>
             );
           })}

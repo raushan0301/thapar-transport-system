@@ -699,7 +699,8 @@ router.get('/:id', handle(async (req, res) => {
     const mine = trip.legs.filter((l) => l.request?.user_id === req.user.id && l.status !== 'cancelled');
     if (!mine.length) return fail(res, 403, 'You cannot see this trip');
     const mineIds = new Set(mine.map((l) => l.id));
-    const others = trip.legs.filter((l) => !mineIds.has(l.id) && l.status !== 'cancelled' && l.request?.user_id !== req.user.id);
+    // Others in the car: not cancelled, and not someone who never turned up
+    const others = trip.legs.filter((l) => !mineIds.has(l.id) && !['cancelled', 'no_show'].includes(l.status) && l.request?.user_id !== req.user.id);
     res.json({
         success: true,
         trip: {

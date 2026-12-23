@@ -6,10 +6,13 @@ import { escapeHtml } from '../../utils/helpers';
 import Loader from '../../components/common/Loader';
 import {
   Download, FileText, Printer, RefreshCcw,
-  Calendar, Filter, CheckCircle2, Clock, Truck, AlertCircle
+  Calendar, Filter, CheckCircle2, Clock, Truck, AlertCircle, Users
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { getDriverLog, stripDriverLog } from '../../utils/driverLog';
+import {
+  attachSharedInfo, sharedColumns, loadSharedTrips, countSharedTrips, sharedTripRows, sharedTripSummary,
+} from '../../utils/sharedTripReport';
 
 // ── IST formatter ────────────────────────────────────────────────────────────
 const fmtDate = (d) => {
@@ -64,6 +67,15 @@ const REPORT_TYPES = [
     shadow: 'shadow-amber-500/20',
     statuses: ['pending_head', 'pending_admin', 'pending_registrar', 'pending_vehicle'],
   },
+  {
+    id: 'shared',
+    title: 'Shared Trips',
+    desc: 'One row per car run: meter km, km with passengers, empty km paid by the office, and each passenger\'s share.',
+    icon: Users,
+    grad: 'from-purple-500 to-fuchsia-600',
+    shadow: 'shadow-purple-500/20',
+    trips: true, // car runs, not requests
+  },
 ];
 
 // ── 16-column spec plus the driver's log ──────────────────────────────────────
@@ -80,9 +92,11 @@ const buildRows = (records) =>
       'Opening Date':     fmtDate(r.submitted_at),
       'Closing Date':     fmtDate(r.completed_at || r.updated_at),
       'Destination (From → To)': r.place_of_visit || '—',
-      'Opening KM':       r.opening_meter  != null ? r.opening_meter  : '—',
-      'Closing KM':       r.closing_meter  != null ? r.closing_meter  : '—',
+      // On a shared trip the meter belongs to the whole car run (see the Shared Trips report)
+      'Opening KM':       r.shared ? 'Shared trip' : (r.opening_meter != null ? r.opening_meter : '—'),
+      'Closing KM':       r.shared ? 'Shared trip' : (r.closing_meter != null ? r.closing_meter : '—'),
       'Total KM':         r.total_distance != null ? r.total_distance : '—',
+      ...sharedColumns(r),
       'Rate (₹/km)':      r.rate_per_km    != null ? r.rate_per_km    : '—',
       'Total Amount (₹)': r.total_amount   != null ? r.total_amount   : '—',
       'Type':             r.trip_type      ? (r.trip_type.charAt(0).toUpperCase() + r.trip_type.slice(1)) : '—',
@@ -93,11 +107,14 @@ const buildRows = (records) =>
     };
   });
 
+// Rows for a report: requests, or car runs for Shared Trips
+const rowsFor = (records, isTrips) => (isTrips ? sharedTripRows(records) : buildRows(records));
+
 // ── Excel export (browser-safe: Blob + anchor click) ─────────────────────────
-const doExcel = (records, title) => {
+const doExcel = (records, title, isTrips) => {
   if (!records.length) { toast.error('No records to export'); return; }
 
-  const rows = buildRows(records);
+  const rows = rowsFor(records, isTrips);
   const headers = Object.keys(rows[0]);
 
   // Create CSV with BOM for high compatibility
@@ -132,9 +149,18 @@ const doExcel = (records, title) => {
 };
 
 // ── Print ─────────────────────────────────────────────────────────────────────
-const doPrint = (records, title) => {
+const requestSummary = (records) => [
+  [records.length, 'Total Records'],
+  [records.filter(r => r.trip_type === 'official').length, 'Official Trips'],
+  [records.filter(r => r.trip_type === 'private').length, 'Private Trips'],
+  [`₹${records.reduce((s, r) => s + (Number(r.total_amount) || 0), 0).toFixed(2)}`, 'Total Amount'],
+  [`${records.reduce((s, r) => s + (Number(r.total_distance) || 0), 0).toFixed(1)} km`, 'Total Distance'],
+];
+
+const doPrint = (records, title, isTrips) => {
   if (!records.length) { toast.error('No records to print'); return; }
-  const rows = buildRows(records);
+  const rows = rowsFor(records, isTrips);
+  const summary = isTrips ? sharedTripSummary(records) : requestSummary(records);
   const headers = Object.keys(rows[0]);
 
   const tableRows = rows.map(r =>
@@ -171,11 +197,7 @@ const doPrint = (records, title) => {
       <div class="meta">Generated: ${fmtDT(new Date().toISOString())}<br>Total Records: ${records.length}</div>
     </div>
     <div class="info-bar">
-      <div class="info-item">${records.length}<span>Total Records</span></div>
-      <div class="info-item">${records.filter(r=>r.trip_type==='official').length}<span>Official Trips</span></div>
-      <div class="info-item">${records.filter(r=>r.trip_type==='private').length}<span>Private Trips</span></div>
-      <div class="info-item">₹${records.reduce((s,r)=>s+(Number(r.total_amount)||0),0).toFixed(2)}<span>Total Amount</span></div>
-      <div class="info-item">${records.reduce((s,r)=>s+(Number(r.total_distance)||0),0).toFixed(1)} km<span>Total Distance</span></div>
+      ${summary.map(([value, label]) => `<div class="info-item">${escapeHtml(value)}<span>${escapeHtml(label)}</span></div>`).join('')}
     </div>
     <table>
       <thead><tr>${headers.map(h=>`<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
@@ -185,6 +207,35 @@ const doPrint = (records, title) => {
     <script>window.onload=()=>{ window.print(); }</script>
   </body></html>`);
   w.document.close();
+};
+
+// ── Shared Trips preview: the same columns as the export, first 50 runs ───────
+const SharedTripsPreview = ({ trips }) => {
+  const rows = sharedTripRows(trips.slice(0, 50));
+  const headers = Object.keys(rows[0]);
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-xs">
+        <thead className="bg-purple-700 text-white">
+          <tr>{headers.map(h => <th key={h} className="px-3 py-3 text-left font-semibold whitespace-nowrap tracking-wide">{h}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map((r, idx) => (
+            <tr key={r['Trip #']} className={idx % 2 === 0 ? 'bg-white' : 'bg-purple-50/30'}>
+              {headers.map(h => (
+                <td key={h} className={`px-3 py-2.5 text-gray-700 ${h === 'Billed To' ? 'min-w-72' : 'whitespace-nowrap'} ${h === 'Trip #' ? 'font-semibold text-purple-700' : ''}`}>{r[h]}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {trips.length > 50 && (
+        <div className="px-6 py-3 bg-amber-50 border-t border-amber-200 text-xs text-amber-700 text-center">
+          Preview shows first 50 of {trips.length} car runs. <strong>Excel / Print exports all {trips.length}.</strong>
+        </div>
+      )}
+    </div>
+  );
 };
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -200,6 +251,7 @@ const ExportData = () => {
     const fetchCounts = async () => {
       const results = {};
       await Promise.all(REPORT_TYPES.map(async rt => {
+        if (rt.trips) { results[rt.id] = await countSharedTrips(); return; }
         let q = supabase.from('transport_requests').select('id', { count: 'exact', head: true });
         if (rt.statuses) q = q.in('current_status', rt.statuses);
         const { count } = await q;
@@ -214,6 +266,12 @@ const ExportData = () => {
     setLoading(true);
     setActiveType(rt.id);
     try {
+      if (rt.trips) {
+        const trips = await loadSharedTrips(dateRange);
+        setPreview(trips);
+        toast.success(`Loaded ${trips.length} car runs`);
+        return;
+      }
       let q = supabase
         .from('transport_requests')
         .select(`*,
@@ -227,7 +285,7 @@ const ExportData = () => {
 
       const { data, error } = await q;
       if (error) throw error;
-      setPreview(data || []);
+      setPreview(await attachSharedInfo(data || []));
       toast.success(`Loaded ${data?.length || 0} records`);
     } catch (err) {
       toast.error(`Failed to load: ${err.message}`);
@@ -297,7 +355,7 @@ const ExportData = () => {
           </div>
 
           {/* Report Type Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4 mb-6">
             {REPORT_TYPES.map((rt, i) => (
               <div
                 key={rt.id}
@@ -340,7 +398,7 @@ const ExportData = () => {
                 <div>
                   <h3 className="font-bold text-gray-900">{currentType?.title}</h3>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    {preview.length} records loaded
+                    {preview.length} {currentType?.trips ? 'car runs' : 'records'} loaded
                     {(dateRange.start || dateRange.end) && ' (date filtered)'}
                   </p>
                 </div>
@@ -354,13 +412,13 @@ const ExportData = () => {
                   <div className="flex items-center rounded-xl border border-gray-200 overflow-hidden shadow-sm">
                     <span className="px-3 py-2 bg-gray-50 border-r border-gray-200 text-xs font-medium text-gray-500">Export as</span>
                     <button
-                      onClick={() => doExcel(preview, currentType?.title)}
+                      onClick={() => doExcel(preview, currentType?.title, currentType?.trips)}
                       disabled={!preview.length}
                       className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-green-50 text-green-700 font-medium text-sm transition-colors border-r border-gray-200 disabled:opacity-40 disabled:cursor-not-allowed">
                       <Download className="w-4 h-4" /> Excel
                     </button>
                     <button
-                      onClick={() => doPrint(preview, currentType?.title)}
+                      onClick={() => doPrint(preview, currentType?.title, currentType?.trips)}
                       disabled={!preview.length}
                       className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-blue-50 text-blue-700 font-medium text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
                       <Printer className="w-4 h-4" /> Print
@@ -376,6 +434,8 @@ const ExportData = () => {
                   <p className="font-medium">No records found</p>
                   <p className="text-sm mt-1">Try clearing the date filter or selecting a different report type.</p>
                 </div>
+              ) : currentType?.trips ? (
+                <SharedTripsPreview trips={preview} />
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
@@ -383,7 +443,7 @@ const ExportData = () => {
                       <tr>
                         {['Sr.', 'ID / Req #', 'Travel Date', 'Requester', 'Designation', 'Department',
                           'Opening Date', 'Closing Date', 'Destination', 'Open KM', 'Close KM',
-                          'Total KM', 'Rate', 'Amount', 'Type', 'Purpose'
+                          'Total KM', 'Shared', 'Rate', 'Amount', 'Type', 'Purpose'
                         ].map(h => (
                           <th key={h} className="px-3 py-3 text-left font-semibold whitespace-nowrap tracking-wide">{h}</th>
                         ))}
@@ -401,9 +461,12 @@ const ExportData = () => {
                           <td className="px-3 py-2.5 whitespace-nowrap text-gray-600">{fmtDate(r.submitted_at)}</td>
                           <td className="px-3 py-2.5 whitespace-nowrap text-gray-600">{fmtDate(r.completed_at || r.updated_at)}</td>
                           <td className="px-3 py-2.5 text-gray-700 max-w-32 truncate" title={r.place_of_visit}>{r.place_of_visit || '—'}</td>
-                          <td className="px-3 py-2.5 text-center text-gray-700">{r.opening_meter ?? '—'}</td>
-                          <td className="px-3 py-2.5 text-center text-gray-700">{r.closing_meter ?? '—'}</td>
+                          <td className="px-3 py-2.5 text-center text-gray-700">{r.shared ? '—' : (r.opening_meter ?? '—')}</td>
+                          <td className="px-3 py-2.5 text-center text-gray-700">{r.shared ? '—' : (r.closing_meter ?? '—')}</td>
                           <td className="px-3 py-2.5 text-center font-semibold text-gray-900">{r.total_distance ?? '—'}</td>
+                          <td className="px-3 py-2.5 whitespace-nowrap text-gray-700" title={r.shared ? `Car run ${r.shared.run_km ?? '—'} km, shared with ${r.shared.shared_with}` : ''}>
+                            {r.shared ? <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 font-semibold">{r.shared.trips.join(', ')}</span> : '—'}
+                          </td>
                           <td className="px-3 py-2.5 text-center text-gray-700">{r.rate_per_km ?? '—'}</td>
                           <td className="px-3 py-2.5 text-center font-bold text-green-700">
                             {r.total_amount != null ? `₹${Number(r.total_amount).toFixed(2)}` : '—'}
