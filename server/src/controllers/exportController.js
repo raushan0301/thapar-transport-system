@@ -2,7 +2,7 @@ const { generateRequestPDF } = require('../services/pdfService');
 const { generateRequestsExcel, generateVehiclesExcel, generateAnalyticsExcel } = require('../services/excelService');
 const { successResponse } = require('../utils/responseFormatter');
 const { NotFoundError, ValidationError } = require('../utils/errorTypes');
-const { supabase } = require('../config/database');
+const { supabaseAdmin } = require('../config/database');
 
 /**
  * Generate PDF for a transport request
@@ -11,16 +11,17 @@ const generateRequestPDFController = async (req, res, next) => {
     try {
         const { id } = req.params;
 
-        // IDOR Protection: Ensure standard users can only export their own requests
-        if (req.profile.role === 'user') {
-            const { data: reqCheck, error: checkErr } = await supabase
+        // Admin and Registrar see any request; a head the ones sent to them; anyone else only their own
+        const role = req.profile?.role;
+        if (!['admin', 'registrar'].includes(role)) {
+            const { data: reqCheck } = await supabaseAdmin
                 .from('transport_requests')
-                .select('user_id')
+                .select('user_id, head_id')
                 .eq('id', id)
-                .single();
-            
-            if (checkErr || !reqCheck) throw new NotFoundError('Transport request not found');
-            if (reqCheck.user_id !== req.user.id) {
+                .maybeSingle();
+            if (!reqCheck) throw new NotFoundError('Transport request not found');
+            const allowed = reqCheck.user_id === req.user.id || (role === 'head' && reqCheck.head_id === req.user.id);
+            if (!allowed) {
                 return res.status(403).json({ success: false, message: 'Unauthorized to view this request PDF' });
             }
         }
@@ -55,7 +56,9 @@ const exportRequestsController = async (req, res, next) => {
             status: req.query.status,
             startDate: req.query.startDate,
             endDate: req.query.endDate,
-            department: req.query.department
+            department: req.query.department,
+            // A head gets only the requests sent to them
+            headId: req.profile?.role === 'head' ? req.user.id : undefined,
         };
 
         const workbook = await generateRequestsExcel(filters);

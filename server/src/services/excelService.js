@@ -1,5 +1,5 @@
 const ExcelJS = require('exceljs');
-const { supabase } = require('../config/database');
+const { supabaseAdmin: supabase } = require('../config/database');
 const { stripDriverLog } = require('../utils/driverLog');
 
 /**
@@ -11,9 +11,7 @@ const generateRequestsExcel = async (filters = {}) => {
         .from('transport_requests')
         .select(`
       *,
-      requester:users!transport_requests_user_id_fkey(full_name, email, department),
-      vehicle:vehicles(vehicle_number, vehicle_type),
-      travel_details(total_km, total_amount)
+      requester:users!transport_requests_user_id_fkey(full_name, email, department)
     `)
         .order('submitted_at', { ascending: false });
 
@@ -30,12 +28,22 @@ const generateRequestsExcel = async (filters = {}) => {
     if (filters.department) {
         query = query.eq('department', filters.department);
     }
+    // A head exports only the requests sent to them
+    if (filters.headId) {
+        query = query.eq('head_id', filters.headId);
+    }
 
     const { data: requests, error } = await query;
 
     if (error) {
         throw new Error('Failed to fetch requests');
     }
+    // Vehicles have no direct link from a request in the database; look them up by id
+    const vehicleIds = [...new Set(requests.map((r) => r.vehicle_id).filter(Boolean))];
+    const { data: vehicles } = vehicleIds.length
+        ? await supabase.from('vehicles').select('id, vehicle_number, vehicle_type').in('id', vehicleIds) : { data: [] };
+    const vehicleById = Object.fromEntries((vehicles || []).map((v) => [v.id, v]));
+    requests.forEach((r) => { r.vehicle = vehicleById[r.vehicle_id] || null; });
 
     // Create workbook
     const workbook = new ExcelJS.Workbook();
@@ -86,10 +94,8 @@ const generateRequestsExcel = async (filters = {}) => {
             status: request.current_status.replace(/_/g, ' ').toUpperCase(),
             vehicle_number: request.vehicle?.vehicle_number || 'Not Assigned',
             vehicle_type: request.vehicle?.vehicle_type?.toUpperCase() || 'N/A',
-            total_km: request.travel_details?.[0]?.total_km || 'N/A',
-            total_amount: request.travel_details?.[0]?.total_amount
-                ? `₹${request.travel_details[0].total_amount}`
-                : 'N/A',
+            total_km: request.total_distance ?? 'N/A',
+            total_amount: request.total_amount != null ? `₹${request.total_amount}` : 'N/A',
             submitted_at: new Date(request.submitted_at).toLocaleString('en-IN')
         });
     });
@@ -105,7 +111,7 @@ const generateRequestsExcel = async (filters = {}) => {
 
     // Calculate total amount
     const totalAmount = requests.reduce((sum, req) => {
-        return sum + (req.travel_details?.[0]?.total_amount || 0);
+        return sum + (Number(req.total_amount) || 0);
     }, 0);
 
     worksheet.getCell(`A${summaryRow + 1}`).value = 'Total Amount:';
@@ -176,7 +182,7 @@ const generateAnalyticsExcel = async (startDate, endDate) => {
     // Fetch data for date range
     const { data: requests } = await supabase
         .from('transport_requests')
-        .select('*, travel_details(total_amount)')
+        .select('*')
         .gte('submitted_at', startDate)
         .lte('submitted_at', endDate);
 
@@ -185,9 +191,9 @@ const generateAnalyticsExcel = async (startDate, endDate) => {
         total: requests.length,
         pending: requests.filter(r => r.current_status.includes('pending')).length,
         approved: requests.filter(r => r.current_status === 'approved_awaiting_vehicle' || r.current_status === 'vehicle_assigned').length,
-        completed: requests.filter(r => r.current_status === 'travel_completed' || r.current_status === 'closed').length,
+        completed: requests.filter(r => r.current_status === 'travel_completed' || r.current_status === 'completed').length,
         rejected: requests.filter(r => r.current_status === 'rejected').length,
-        totalAmount: requests.reduce((sum, r) => sum + (r.travel_details?.[0]?.total_amount || 0), 0)
+        totalAmount: requests.reduce((sum, r) => sum + (Number(r.total_amount) || 0), 0)
     };
 
     summarySheet.addRow(['Metric', 'Value']);

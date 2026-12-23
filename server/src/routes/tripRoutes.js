@@ -485,7 +485,9 @@ router.get('/joinable', handle(async (req, res) => {
         if (!fit.ok) continue;
         const myInfo = fit.plan.legs.find((l) => l.key === mine.key);
         const myPickup = fit.plan.stops.find((s) => s.key === mine.key && s.kind === 'pickup');
-        const lastDrop = [...fit.plan.stops].reverse().find((s) => s.kind === 'drop' && s.key !== mine.key);
+        // Where the car heads: the last outward drop (a car waiting for a return comes back later)
+        const drops = [...fit.plan.stops].reverse().filter((s) => s.kind === 'drop' && s.key !== mine.key);
+        const lastDrop = drops.find((s) => s.leg === 'out') || drops[0];
         cars.push({
             trip_id: t.id,
             trip_number: t.trip_number,
