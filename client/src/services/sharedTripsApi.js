@@ -1,4 +1,5 @@
 import { send } from './tripService';
+import { tripChanged } from '../utils/tripEvents';
 
 // Shared trips and return journeys, all through our server (see server/src/routes/tripRoutes.js)
 
@@ -16,14 +17,16 @@ export const fetchSharedTrip = (tripId) => send('GET', `/trips/${tripId}`).then(
 // ── Driver ─────────────────────────────────────────────────────────────────
 export const fetchMySharedTrips = () => send('GET', '/trips/mine').then((d) => d.trips || []);
 export const startSharedTrip = (tripId, { openingMeter, photo }) =>
-  send('POST', `/trips/${tripId}/start`, { opening_meter: openingMeter, photo });
+  send('POST', `/trips/${tripId}/start`, { opening_meter: openingMeter, photo })
+    .then((d) => { tripChanged(); return d; });
 export const pickUpAtStop = (tripId, stopId, otp) => send('POST', `/trips/${tripId}/stops/${stopId}/pickup`, { otp });
 export const markNoShow = (tripId, stopId, note) => send('POST', `/trips/${tripId}/stops/${stopId}/no-show`, { note });
 export const dropAtStop = (tripId, stopId) => send('POST', `/trips/${tripId}/stops/${stopId}/drop`, {});
 export const addSharedTripExpense = (tripId, expense) => send('POST', `/trips/${tripId}/expense`, expense);
 export const removeSharedTripExpense = (expenseId) => send('DELETE', `/trips/expense/${expenseId}`);
 export const finishSharedTrip = (tripId, { closingMeter, photo, remarks }) =>
-  send('POST', `/trips/${tripId}/finish`, { closing_meter: closingMeter, photo, remarks });
+  send('POST', `/trips/${tripId}/finish`, { closing_meter: closingMeter, photo, remarks })
+    .then((d) => { tripChanged(); return d; });
 
 // ── Requester ──────────────────────────────────────────────────────────────
 // Planned shared cars a new journey could join (no names of others)

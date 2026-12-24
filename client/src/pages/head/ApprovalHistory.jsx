@@ -1,18 +1,20 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Card from '../../components/common/Card';
-import Badge from '../../components/common/Badge';
+import { StatusBadge } from '../../components/common/Badge';
 import Loader from '../../components/common/Loader';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { formatDate, formatTime } from '../../utils/helpers';
 import { History } from 'lucide-react';
-import { stripDriverLog } from '../../utils/driverLog';
+import { mainPurpose } from '../../utils/driverLog';
 import Pagination from '../../components/common/Pagination';
 import usePagedQuery from '../../utils/usePagedQuery';
 
 const ApprovalHistory = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [filter, setFilter] = useState('all'); // all, approved, rejected
 
   const { rows: requests, total, page, setPage, pageSize, loading } = usePagedQuery(
@@ -30,7 +32,10 @@ const ApprovalHistory = () => {
           'pending_registrar',
           'approved_awaiting_vehicle',
           'vehicle_assigned',
+          'in_progress',
           'travel_completed',
+          'trip_disputed',
+          'completed',
           'closed'
         ]);
       } else if (filter === 'rejected') {
@@ -41,21 +46,6 @@ const ApprovalHistory = () => {
     [user?.email, filter],
     { enabled: Boolean(user?.email) }
   );
-
-  const getStatusBadge = (status) => {
-    const statusConfig = {
-      pending_admin: { variant: 'info', label: 'With Admin' },
-      pending_registrar: { variant: 'warning', label: 'With Registrar' },
-      approved_awaiting_vehicle: { variant: 'success', label: 'Approved' },
-      vehicle_assigned: { variant: 'success', label: 'Vehicle Assigned' },
-      travel_completed: { variant: 'default', label: 'Completed' },
-      closed: { variant: 'default', label: 'Closed' },
-      rejected: { variant: 'danger', label: 'Rejected' },
-    };
-
-    const config = statusConfig[status] || { variant: 'default', label: status };
-    return <Badge variant={config.variant}>{config.label}</Badge>;
-  };
 
   if (loading) {
     return (
@@ -127,54 +117,54 @@ const ApprovalHistory = () => {
             <table className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Request ID
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Department
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Purpose
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Place
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Date & Time
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Journey Date
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Status
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Approved On
                   </th>
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-gray-200">
                 {requests.map((request) => (
-                  <tr key={request.id} className="hover:bg-gray-50">
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                  <tr key={request.id} className="hover:bg-gray-50 cursor-pointer" onClick={() => navigate(`/request/${request.id}`)}>
+                    <td className="px-4 py-4 whitespace-nowrap text-sm font-medium text-blue-600">
                       {request.request_number}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                    <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-900">
                       {request.department?.toUpperCase() || '-'}
                     </td>
-                    <td className="px-6 py-4 text-sm text-gray-900">
-                      <div className="max-w-xs truncate" title={stripDriverLog(request.purpose)}>
-                        {stripDriverLog(request.purpose)}
+                    <td className="px-4 py-4 text-sm text-gray-900">
+                      <div className="max-w-[14rem] truncate" title={mainPurpose(request.purpose)}>
+                        {mainPurpose(request.purpose)}
                       </div>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                    <td className="px-4 py-4 text-sm text-gray-900">
                       {request.place_of_visit}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-500">
                       <div>{formatDate(request.date_of_visit)}</div>
                       <div className="text-xs text-gray-400">{formatTime(request.time_of_visit)}</div>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      {getStatusBadge(request.current_status)}
+                    <td className="px-4 py-4 whitespace-nowrap">
+                      <StatusBadge status={request.current_status} />
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-500">
                       {formatDate(request.updated_at)}
                     </td>
                   </tr>

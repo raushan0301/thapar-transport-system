@@ -152,9 +152,6 @@ const DriverAppContent = () => {
         <p>• Location is shared only from 30 minutes before an assigned trip until you finish it. A notification shows whenever it is on.</p>
         <p>• You can take calls and use Google Maps during the trip. Keep a car charger connected on long trips.</p>
         <p>• When a new version is out, the app shows "Update available". Install it over the old one; you stay signed in.</p>
-        {latest && (
-          <p className="text-xs text-gray-400 break-all pt-2">File check (SHA-256): {latest.sha256}</p>
-        )}
       </section>
     </div>
   );

@@ -50,6 +50,8 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
   const routeFor = useRef({ at: 0, from: null, to: null });
   const lastAt = useRef(null);
   const statusRef = useRef(null);
+  const stateRef = useRef(null);
+  stateRef.current = state;
   // Kept in a ref so a new function from the page doesn't restart the live connection
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
@@ -94,6 +96,9 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
         return prev.some((x) => x.recorded_at === p.recorded_at) ? prev : [...prev, p];
       });
       lastAt.current = p.recorded_at;
+      // A new point means the phone is sharing: don't wait for the next status update
+      if (p.state) setState(p.state);
+      else if (['not_sharing', 'signal_lost'].includes(stateRef.current)) load();
     };
     const onState = (s) => {
       if (s.request_id !== requestId) return;
@@ -176,6 +181,11 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
   const sharedLine = shared && `${shared.trip_number} · ${shared.vehicle?.vehicle_number || ''} · ${shared.driver?.full_name || ''}${shared.others ? ` · shared with ${shared.others} other${shared.others === 1 ? '' : 's'}` : ''}`;
   const etaSeconds = shared ? shared.eta?.seconds : (route?.fromCar ? route.duration_s : null);
 
+  // Until the car sends its location, the tiles show the planned trip instead of blanks
+  const planned = !last && !shared && route ? route : null;
+  // Requests made before pins were required have nothing to measure or draw
+  const noPins = !pickup && !destination;
+
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
       <div className="p-4 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100">
@@ -195,6 +205,12 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
         </div>
       </div>
 
+      {noPins && !last ? (
+        <p className="p-6 text-sm text-gray-600">
+          This request was made without pickup and destination points on the map, so the route, arrival time and
+          distance can't be shown. The car appears here once the driver's location is on.
+        </p>
+      ) : (<>
       <div className="relative h-80 md:h-[28rem] z-0">
         <MapContainer center={DEFAULT_CENTER} zoom={13} className="h-full w-full"
           whenReady={(e) => e.target.on('dragstart', () => setFollow(false))}>
@@ -221,8 +237,8 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
 
       <div className="grid grid-cols-3 divide-x divide-gray-100 text-center">
         <div className="p-3">
-          <p className="text-[10px] font-bold text-gray-400 uppercase">{started ? 'ETA to destination' : 'ETA to pickup'}</p>
-          <p className="text-lg font-black text-gray-900">{etaSeconds != null ? formatEta(etaSeconds) : '—'}</p>
+          <p className="text-[10px] font-bold text-gray-400 uppercase">{planned ? 'Trip time by road' : started ? 'ETA to destination' : 'ETA to pickup'}</p>
+          <p className="text-lg font-black text-gray-900">{planned ? formatEta(planned.duration_s) : etaSeconds != null ? formatEta(etaSeconds) : '—'}</p>
         </div>
         <div className="p-3">
           {shared && shared.stops_before > 0 ? (
@@ -232,19 +248,20 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
             </>
           ) : (
             <>
-              <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center justify-center gap-1"><RouteIcon className="w-3 h-3" /> Distance left</p>
-              <p className="text-lg font-black text-gray-900">{route?.fromCar ? formatKm(route.distance_m) : '—'}</p>
+              <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center justify-center gap-1"><RouteIcon className="w-3 h-3" /> {planned ? 'Trip distance' : 'Distance left'}</p>
+              <p className="text-lg font-black text-gray-900">{planned || route?.fromCar ? formatKm(route.distance_m) : '—'}</p>
             </>
           )}
         </div>
         <div className="p-3">
           <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center justify-center gap-1"><Clock className="w-3 h-3" /> Last update</p>
-          <p className={`text-lg font-black ${state === 'signal_lost' ? 'text-red-600' : 'text-gray-900'}`}>{last ? timeAgo(last.recorded_at) : '—'}</p>
+          <p className={`text-lg font-black ${state === 'signal_lost' ? 'text-red-600' : 'text-gray-900'}`}>{last ? timeAgo(last.recorded_at) : 'No GPS yet'}</p>
         </div>
       </div>
-      {!pickup && (
-        <p className="px-4 pb-4 text-xs text-gray-500">This request has no pickup or destination pin, so no ETA can be shown.</p>
+      {noPins && (
+        <p className="px-4 pb-4 text-xs text-gray-500">This request has no pickup or destination point, so no arrival time can be shown.</p>
       )}
+      </>)}
     </div>
   );
 };

@@ -31,6 +31,7 @@ export const STATUS_LABELS = {
   in_progress: 'Trip Started',
   travel_completed: 'Awaiting Requester Confirmation',
   trip_disputed: 'Problem Reported',
+  completed: 'Completed',
   closed: 'Closed',
   rejected: 'Rejected',
 };

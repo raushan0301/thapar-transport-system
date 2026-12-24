@@ -8,6 +8,8 @@ import {
   IST_TIME, IST_DATE_TIME, LEG_LABEL, TRIP_STATUS, LEG_STATUS,
 } from '../../services/sharedTripsApi';
 import { EXPENSE_LABELS } from '../../services/tripService';
+import useDeviceSetup from '../../utils/useDeviceSetup';
+import { SetupNeeded } from './SetupSteps';
 
 /**
  * A trip with a stop list, for the driver: start with the opening meter, then at each
@@ -19,8 +21,8 @@ const mapsLink = (s) => `https://www.google.com/maps/dir/?api=1&destination=${s.
 
 const PhotoField = ({ label, file, onChange }) => (
   <label className={`flex items-center gap-2 px-3 py-2.5 border rounded-xl text-sm cursor-pointer ${file ? 'border-green-400 bg-green-50 text-green-800' : 'border-dashed border-gray-300 text-gray-600'}`}>
-    <Camera className="w-4 h-4" />
-    {file ? file.name : label}
+    <Camera className="w-4 h-4 shrink-0" />
+    {file ? 'Photo added. Tap to change.' : label}
     <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => onChange(e.target.files?.[0] || null)} />
   </label>
 );
@@ -55,7 +57,7 @@ const StartForm = ({ trip, onChanged }) => {
 const otherDay = (iso, tripDate) => !!iso && !!tripDate
   && new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) !== tripDate;
 
-const Stop = ({ trip, stop, leg, index, isNext, onChanged }) => {
+const Stop = ({ trip, stop, leg, index, isNext, locked, onChanged }) => {
   const [otp, setOtp] = useState('');
   const [busy, setBusy] = useState(false);
   const running = trip.status === 'in_progress';
@@ -67,7 +69,7 @@ const Stop = ({ trip, stop, leg, index, isNext, onChanged }) => {
     setBusy(true);
     try { await fn(); toast.success(message); setOtp(''); onChanged(); } catch (err) { toast.error(err.message); } finally { setBusy(false); }
   };
-  const canPick = running && stop.kind === 'pickup' && leg.status === 'planned';
+  const canPick = running && !locked && stop.kind === 'pickup' && leg.status === 'planned';
   const canDrop = running && stop.kind === 'drop' && leg.status === 'aboard';
 
   return (
@@ -212,6 +214,7 @@ const FinishForm = ({ trip, onChanged }) => {
 };
 
 const SharedTripCard = ({ trip, onChanged }) => {
+  const { status, blocking } = useDeviceSetup(trip.status !== 'completed');
   const legById = Object.fromEntries(trip.legs.map((l) => [l.id, l]));
   const stops = trip.stops.filter((s) => legById[s.leg_id]);
   const next = trip.status === 'in_progress' ? stops.find((s) => !s.done_at) : null;
@@ -242,11 +245,13 @@ const SharedTripCard = ({ trip, onChanged }) => {
           {trip.waits && <span className="text-amber-700 font-medium">Wait for the return</span>}
         </div>
 
-        {trip.status === 'planned' && <StartForm trip={trip} onChanged={onChanged} />}
+        {/* No start and no OTP until the phone can share the trip */}
+        {['planned', 'in_progress'].includes(trip.status) && blocking.length > 0 && <SetupNeeded status={status} blocking={blocking} />}
+        {trip.status === 'planned' && !blocking.length && <StartForm trip={trip} onChanged={onChanged} />}
 
         <ol className="space-y-2">
           {stops.map((s, i) => (
-            <Stop key={s.id} trip={trip} stop={s} leg={legById[s.leg_id]} index={i} isNext={next?.id === s.id} onChanged={onChanged} />
+            <Stop key={s.id} trip={trip} stop={s} leg={legById[s.leg_id]} index={i} isNext={next?.id === s.id} locked={blocking.length > 0} onChanged={onChanged} />
           ))}
         </ol>
 

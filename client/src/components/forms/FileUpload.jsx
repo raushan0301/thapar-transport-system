@@ -4,6 +4,7 @@ import { Upload, X, FileText, Image, AlertCircle, CheckCircle, Loader } from 'lu
 import { uploadFileTemp, deleteAttachment } from '../../services/cloudinaryService';
 import toast from 'react-hot-toast';
 import { MAX_FILE_SIZE, ALLOWED_FILE_TYPES } from '../../utils/constants';
+import compressImage from '../../utils/compressImage';
 import { isValidFileSize, isValidFileType } from '../../utils/helpers';
 
 /**
@@ -24,10 +25,15 @@ const FileUpload = ({ onUploadStart, onUploadComplete, onRemove, uploadedFiles =
   const [uploading, setUploading] = useState(false);
 
   const handleFileSelect = async (e) => {
-    const selectedFile = e.target.files[0];
+    const picked = e.target.files[0];
     // Clear the input so picking the same file again (e.g. to retry) fires onChange
     e.target.value = '';
-    if (!selectedFile) return;
+    if (!picked) return;
+
+    // Big phone photos are made smaller here; only other files can be too large
+    setUploading(true);
+    const selectedFile = await compressImage(picked);
+    setUploading(false);
 
     if (!isValidFileType(selectedFile.type, ALLOWED_FILE_TYPES)) {
       toast.error('Invalid file type. Only PDF, JPG, PNG are allowed.');
@@ -35,13 +41,13 @@ const FileUpload = ({ onUploadStart, onUploadComplete, onRemove, uploadedFiles =
     }
 
     if (!isValidFileSize(selectedFile.size, MAX_FILE_SIZE)) {
-      toast.error('File size must be less than 5MB');
+      toast.error(selectedFile.type.startsWith('image/') ? 'This photo could not be made smaller. Please try another one.' : 'PDF files must be less than 5MB');
       return;
     }
 
     setUploading(true);
     if (onUploadStart) onUploadStart();
-    const uploadToast = toast.loading(`Uploading "${selectedFile.name}"...`);
+    const uploadToast = toast.loading('Uploading...');
 
     try {
       const { data, error } = await uploadFileTemp(selectedFile);
@@ -54,7 +60,7 @@ const FileUpload = ({ onUploadStart, onUploadComplete, onRemove, uploadedFiles =
       }
 
       toast.dismiss(uploadToast);
-      toast.success(`"${selectedFile.name}" uploaded!`);
+      toast.success('File uploaded!');
       if (onUploadComplete) onUploadComplete(data);
     } catch (err) {
       toast.dismiss(uploadToast);
@@ -83,7 +89,7 @@ const FileUpload = ({ onUploadStart, onUploadComplete, onRemove, uploadedFiles =
           type="file"
           id="file-upload"
           className="hidden"
-          accept=".pdf,.jpg,.jpeg,.png"
+          accept="image/*,application/pdf"
           onChange={handleFileSelect}
           disabled={uploading || disabled}
         />
@@ -104,7 +110,7 @@ const FileUpload = ({ onUploadStart, onUploadComplete, onRemove, uploadedFiles =
                 {uploading ? 'Uploading...' : 'Click to upload or drag and drop'}
               </p>
               <p className="text-xs text-gray-500 mt-1 uppercase tracking-wider font-semibold">
-                PDF, JPG, PNG (Max 5MB)
+                Photo (any size) or PDF (max 5MB)
               </p>
             </div>
           </div>

@@ -314,13 +314,14 @@ const TravelCompletion = () => {
           </div>
         ) : (
           <div className="bg-white rounded-xl shadow-lg border border-gray-200 overflow-hidden" style={{ animation: 'slideUp 0.6s ease-out', animationDelay: '200ms', opacity: 0, animationFillMode: 'forwards' }}>
+            <div className="overflow-x-auto">
             <table className="w-full">
               <thead className="bg-gray-50 border-b border-gray-200">
                 <tr>
                   <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Request #</th>
                   <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">User</th>
                   <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Vehicle</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Date</th>
+                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Journey Date</th>
                   <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Destination</th>
                   <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Status</th>
                   <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Action</th>
@@ -366,6 +367,7 @@ const TravelCompletion = () => {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
       </DashboardLayout>

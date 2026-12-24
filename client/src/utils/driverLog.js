@@ -11,6 +11,15 @@ const hasValue = (value) => value !== null && value !== undefined && value !== '
 /** The purpose as the requester wrote it, without any driver log after it. */
 export const stripDriverLog = (purpose) => (purpose || '').split(MARKER)[0].trimEnd();
 
+/**
+ * Only the purpose itself, for lists: guest details and special requirements are saved
+ * in the same text, and have their own places on the request page.
+ */
+export const mainPurpose = (purpose) => stripDriverLog(purpose)
+  .split('\n\n[Guest Details]:')[0]
+  .split('\n\n[Special Requirements]:')[0]
+  .trim();
+
 /** { fuel, tolls, remarks } for a request, or null if the driver reported nothing. */
 export const getDriverLog = (request) => {
   if (!request) return null;

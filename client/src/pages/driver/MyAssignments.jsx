@@ -129,7 +129,9 @@ const TripCard = ({ trip, idx, setShowCompletionForm }) => {
         {isReview && (
           <div className="flex items-center gap-2 px-4 py-2.5 bg-amber-50 border border-amber-200 rounded-xl">
             <Clock className="w-4 h-4 text-amber-500 flex-shrink-0" />
-            <span className="text-xs font-bold text-amber-700">Awaiting Admin Final Review</span>
+            <span className="text-xs font-bold text-amber-700">
+              {trip.current_status === 'trip_disputed' ? 'The Transport Office is checking this trip' : 'Your work is done. Waiting for the requester to confirm'}
+            </span>
           </div>
         )}
         {isDone && (
@@ -206,7 +208,7 @@ const MyAssignments = () => {
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">My Assignments</h1>
-            <p className="text-sm text-gray-500 mt-0.5">All your trips — active, pending review, completed</p>
+            <p className="text-sm text-gray-500 mt-0.5">All your trips — active, waiting for confirmation, completed</p>
           </div>
           <button
             onClick={() => { setLoading(true); fetchDriverData(); }}
@@ -244,7 +246,7 @@ const MyAssignments = () => {
             {[
               { id: 'all',    label: 'All',           count: assignments.length },
               { id: 'active', label: 'Active',        count: counts.active },
-              { id: 'review', label: 'Pending',       count: counts.review },
+              { id: 'review', label: 'Waiting',       count: counts.review },
               { id: 'done',   label: 'Completed',     count: counts.done },
             ].map(f => (
               <button

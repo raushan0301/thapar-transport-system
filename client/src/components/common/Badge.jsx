@@ -116,6 +116,11 @@ export const StatusBadge = ({ status }) => {
       label: 'Problem Reported',
       dot: true
     },
+    completed: {
+      variant: 'success',
+      label: 'Completed',
+      dot: false
+    },
     closed: {
       variant: 'default',
       label: 'Closed',

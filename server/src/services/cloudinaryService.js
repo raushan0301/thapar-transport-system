@@ -5,14 +5,30 @@ const { ApiError, ValidationError } = require('../utils/errorTypes');
 const logger = require('../utils/logger');
 const { MAX_FILE_SIZE, ALLOWED_FILE_TYPES } = require('../config/constants');
 
+/** Shrinks a photo that is over the size limit. Other files are returned as they are. */
+const fitPhoto = async (file) => {
+    if (!file || file.size <= MAX_FILE_SIZE || !file.mimetype.startsWith('image/')) return file;
+    try {
+        const buffer = await sharp(file.buffer)
+            .rotate() // keep the phone's orientation
+            .resize(1920, 1920, { fit: 'inside', withoutEnlargement: true })
+            .jpeg({ quality: 80 })
+            .toBuffer();
+        return { ...file, buffer, size: buffer.length, mimetype: 'image/jpeg' };
+    } catch {
+        return file; // not a photo we can read: the checks below explain why
+    }
+};
+
 /**
  * Upload file to Cloudinary
  */
-const uploadFile = async (file, folder = 'transport-attachments') => {
+const uploadFile = async (original, folder = 'transport-attachments') => {
     // Validate file
-    if (!file) {
+    if (!original) {
         throw new ValidationError('No file provided');
     }
+    const file = await fitPhoto(original);
 
     if (file.size > MAX_FILE_SIZE) {
         throw new ValidationError(`File size exceeds ${MAX_FILE_SIZE / (1024 * 1024)}MB limit`);
@@ -96,6 +112,7 @@ const uploadImage = async (file, folder = 'transport-attachments') => {
         const thumbnailFile = {
             ...file,
             buffer: thumbnailBuffer,
+            size: thumbnailBuffer.length,
             mimetype: 'image/jpeg'
         };
 

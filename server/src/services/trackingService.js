@@ -14,6 +14,7 @@ const TRACKING = {
     SIGNAL_LOST_AFTER_MIN: 2, // no point for this long while tracking: "Signal lost"
     GAP_MIN: 2,               // a pause between points longer than this counts as a gap
     MAX_ACCURACY_M: 50,       // points less accurate than this are left out of the distance
+    MIN_STEP_M: 10,           // smaller moves are GPS drift while parked, not driving
     MAX_SPEED_MS: 50,         // 180 km/h: a faster jump between two points is a GPS glitch
     MISMATCH_RATIO: 0.2,      // GPS and meter differ by more than 20%: flag it
     MAX_BATCH: 500,           // points in one upload
@@ -43,6 +44,16 @@ const trackingWindow = (trip) => {
         opensAt: new Date(at.getTime() - TRACKING.OPENS_BEFORE_MIN * MINUTE),
         startBy: new Date(at.getTime() + TRACKING.START_GRACE_MIN * MINUTE),
     };
+};
+
+/**
+ * The earliest time a GPS point counts for a trip: when its window opens, or when the
+ * driver started it if they set off earlier than that.
+ */
+const pointsCountFrom = (trip) => {
+    const opensAt = trackingWindow(trip)?.opensAt || null;
+    const startedAt = trip.trip_started_at ? new Date(trip.trip_started_at) : null;
+    return startedAt && opensAt && startedAt < opensAt ? startedAt : opensAt;
 };
 
 /** Whether the driver's phone should be sharing its location right now. */
@@ -144,6 +155,7 @@ const summarise = (points) => {
             const d = metresBetween(prev, p);
             const secs = (at - new Date(prev.recorded_at).getTime()) / 1000;
             if (secs <= 0 || d / secs > TRACKING.MAX_SPEED_MS) continue; // glitch: keep the earlier point
+            if (d < TRACKING.MIN_STEP_M) continue; // counted once the car has really moved
             metres += d;
         }
         prev = p;
@@ -177,6 +189,7 @@ module.exports = {
     TRACKING,
     tripTime,
     trackingWindow,
+    pointsCountFrom,
     isTrackingOpen,
     liveState,
     cleanPoint,

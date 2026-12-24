@@ -12,6 +12,7 @@ import { sendPoints, pointsBody } from './trackingApi';
 
 export const isNativeApp = () => Capacitor.isNativePlatform();
 
+const AUTOSTART_KEY = 'ttms.autostartDone';
 const BackgroundGeolocation = registerPlugin('BackgroundGeolocation');
 // Our own small Android helper: permissions, battery and autostart settings, app version
 export const TtmsDevice = registerPlugin('TtmsDevice');
@@ -30,15 +31,15 @@ export const startWatching = ({ onPoint, onError }) => {
     BackgroundGeolocation.addWatcher(
       {
         backgroundTitle: 'TTMS: Sharing trip location',
-        backgroundMessage: 'Your location is shared with the requester until the trip ends.',
+        backgroundMessage: 'Stops by itself when the trip ends.',
         requestPermissions: true,
         stale: false,
-        distanceFilter: 10,
+        distanceFilter: 0, // also while parked, so the car doesn't show as "Signal lost"
       },
       (loc, err) => {
         if (err) {
           onError(err.code === 'NOT_AUTHORIZED'
-            ? 'Location permission is off. Open app setup to allow it.'
+            ? 'Location is off. Turn on GPS and allow location.'
             : 'Waiting for GPS signal…', err.code === 'NOT_AUTHORIZED' ? 'permission' : 'signal');
           return;
         }
@@ -109,6 +110,15 @@ const reminderId = (requestId) => {
   return Math.abs(h) % 2000000000;
 };
 
+// The app keeps one notification category on the phone: the one location sharing uses
+// (created by the background location plugin). The reminders plugin adds its own
+// "Default" category each time the app starts, so that one is removed again.
+const CHANNEL_ID = 'com.equimaps.capacitor_background_geolocation';
+export const keepOneNotificationChannel = async () => {
+  if (!isNativeApp()) return;
+  try { await LocalNotifications.deleteChannel({ id: 'default' }); } catch { /* older Android has no categories */ }
+};
+
 /**
  * In the app: a phone reminder at the moment each trip's location sharing starts
  * (30 minutes before). Tapping it opens the app, which starts sharing. Old reminders
@@ -129,15 +139,18 @@ export const scheduleTripReminders = async (trips) => {
         id: reminderId(t.request_id),
         title: 'Trip in 30 minutes: share your location',
         body: `${t.request_number} to ${t.place_of_visit}. Tap to open TTMS and start sharing your location.`,
+        channelId: CHANNEL_ID,
         schedule: { at: new Date(t.opens_at), allowWhileIdle: true },
-        extra: { request_id: t.request_id },
+        extra: { request_id: t.request_id, channel: CHANNEL_ID },
       }));
     const { notifications: pending } = await LocalNotifications.getPending();
     const keep = new Set(wanted.map((n) => n.id));
     const stale = pending.filter((n) => n.extra?.request_id && !keep.has(n.id));
     if (stale.length) await LocalNotifications.cancel({ notifications: stale.map((n) => ({ id: n.id })) });
     const already = new Set(pending.map((n) => n.id));
-    const fresh = wanted.filter((n) => !already.has(n.id));
+    // Reminders set by an earlier version used the other category: set those again
+    const fresh = wanted.filter((n) => !already.has(n.id)
+      || pending.some((p) => p.id === n.id && p.extra?.channel !== CHANNEL_ID));
     if (fresh.length) await LocalNotifications.schedule({ notifications: fresh });
   } catch { /* reminders are a backup: never block sharing */ }
 };
@@ -145,5 +158,23 @@ export const scheduleTripReminders = async (trips) => {
 /** The app's setup state (permissions, battery, autostart). Null on the website. */
 export const deviceStatus = async () => {
   if (!isNativeApp()) return null;
-  try { return await TtmsDevice.status(); } catch { return null; }
+  try {
+    return { ...(await TtmsDevice.status()), autostartDone: localStorage.getItem(AUTOSTART_KEY) === 'yes' };
+  } catch { return null; }
 };
+
+// Phone brands whose battery savers stop apps unless "Autostart" is allowed
+const AUTOSTART_BRANDS = ['xiaomi', 'redmi', 'poco', 'vivo', 'iqoo', 'oppo', 'realme', 'oneplus', 'huawei', 'honor', 'asus', 'letv', 'meizu'];
+export const needsAutostart = (status) => AUTOSTART_BRANDS.some((b) => (status?.manufacturer || '').toLowerCase().includes(b));
+export const markAutostartDone = () => localStorage.setItem(AUTOSTART_KEY, 'yes');
+
+// Without these a trip can't be started: the requester couldn't see the car
+export const REQUIRED_SETUP = ['location', 'notifications'];
+
+/** The setup steps still to do on this phone, from `deviceStatus`. */
+export const missingSetup = (status) => (status ? [
+  (status.location !== 'granted' || !status.backgroundLocation) && 'location',
+  !status.notifications && 'notifications',
+  !status.ignoringBatteryOptimizations && 'battery',
+  needsAutostart(status) && !status.autostartDone && 'autostart',
+].filter(Boolean) : []);

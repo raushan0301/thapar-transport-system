@@ -2,7 +2,7 @@
  * Live updates over WebSockets (Socket.IO), run by this server so it moves to AWS as is.
  *
  * Rooms:
- *   trip:<request id>  the requester, the Admin, the Registrar and the trip's driver
+ *   trip:<request id>  the requester, their head, the Admin, the Registrar and the trip's driver
  *   fleet              Admins only: every active trip
  *
  * Events sent to the browser:
@@ -12,17 +12,18 @@
 const { Server } = require('socket.io');
 const { verifyToken } = require('../middleware/auth');
 const { supabaseAdmin } = require('../config/database');
+const { isTripHead } = require('../utils/tripHelpers');
 const logger = require('../utils/logger');
 
 let io = null;
 
-// Who may watch a trip: whoever asked for it, the Admin and Registrar, and its driver
+// Who may watch a trip: whoever asked for it, their head, the Admin and Registrar, and its driver
 const canWatchTrip = async (profile, requestId) => {
     if (['admin', 'registrar'].includes(profile.role)) return true;
     const { data: trip } = await supabaseAdmin.from('transport_requests')
-        .select('user_id, driver_id').eq('id', requestId).maybeSingle();
+        .select('user_id, driver_id, head_id, custom_head_email').eq('id', requestId).maybeSingle();
     if (!trip) return false;
-    if (trip.user_id === profile.id) return true;
+    if (trip.user_id === profile.id || isTripHead(profile, trip)) return true;
     if (!trip.driver_id) return false;
     const { data: driver } = await supabaseAdmin.from('drivers')
         .select('id').eq('user_id', profile.id).maybeSingle();
@@ -97,10 +98,10 @@ const init = (httpServer, allowedOrigins) => {
     return io;
 };
 
-/** Sends a trip's newest point to everyone watching it, and to the Admin fleet map. */
-const emitLocation = (requestId, point) => {
+/** Sends a trip's newest point and live state to everyone watching it, and to the Admin fleet map. */
+const emitLocation = (requestId, point, state) => {
     if (!io || !point) return;
-    const payload = { request_id: requestId, ...point };
+    const payload = { request_id: requestId, ...point, state };
     io.to(`trip:${requestId}`).to('fleet').emit('location', payload);
 };
 
@@ -116,10 +117,10 @@ const emitTripState = (requestId, state, currentStatus) => {
  * A shared trip's newest point: each passenger's request room gets it under their own
  * request id; the fleet map gets it once, under the trip id.
  */
-const emitSharedLocation = (tripId, requestIds, point) => {
+const emitSharedLocation = (tripId, requestIds, point, state) => {
     if (!io || !point) return;
     requestIds.forEach((id) => io.to(`trip:${id}`).emit('location', { request_id: id, trip_id: tripId, ...point }));
-    io.to('fleet').emit('location', { request_id: null, trip_id: tripId, ...point });
+    io.to('fleet').emit('location', { request_id: null, trip_id: tripId, ...point, state });
 };
 
 /** A shared trip's live state, to each passenger and the fleet map. */

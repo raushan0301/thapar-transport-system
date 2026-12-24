@@ -8,7 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
 import { Clock, Search, Eye } from 'lucide-react';
-import { stripDriverLog } from '../../utils/driverLog';
+import { mainPurpose } from '../../utils/driverLog';
 
 const PendingApprovals = () => {
   const navigate = useNavigate();
@@ -65,13 +65,14 @@ const PendingApprovals = () => {
           </div>
         ) : (
           <div className="bg-white rounded-xl shadow-lg border border-gray-200 overflow-hidden" style={{ animation: 'slideUp 0.6s ease-out', animationDelay: '200ms', opacity: 0, animationFillMode: 'forwards' }}>
+            <div className="overflow-x-auto">
             <table className="w-full">
               <thead className="bg-gray-50 border-b border-gray-200">
                 <tr>
                   <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Request #</th>
                   <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">User</th>
                   <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Purpose</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Date</th>
+                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Journey Date</th>
                   <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Destination</th>
                   <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Status</th>
                   <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Action</th>
@@ -82,7 +83,7 @@ const PendingApprovals = () => {
                   <tr key={req.id} className="border-b border-gray-100 hover:bg-amber-50 transition-colors" style={{ animation: 'slideRight 0.4s ease-out', animationDelay: `${i * 50}ms`, opacity: 0, animationFillMode: 'forwards' }}>
                     <td className="px-6 py-4 font-semibold text-amber-600">{req.request_number}</td>
                     <td className="px-6 py-4 text-gray-900">{req.user?.full_name}</td>
-                    <td className="px-6 py-4 text-gray-900">{stripDriverLog(req.purpose).substring(0, 40)}{stripDriverLog(req.purpose).length > 40 ? '...' : ''}</td>
+                    <td className="px-6 py-4 text-gray-900">{mainPurpose(req.purpose).substring(0, 40)}{mainPurpose(req.purpose).length > 40 ? '...' : ''}</td>
                     <td className="px-6 py-4 text-gray-600">{formatDate(req.date_of_visit)}</td>
                     <td className="px-6 py-4 text-gray-900">{req.place_of_visit}</td>
                     <td className="px-6 py-4"><StatusBadge status={req.current_status} /></td>
@@ -93,6 +94,7 @@ const PendingApprovals = () => {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
       </DashboardLayout>

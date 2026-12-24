@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { supabaseAdmin } = require('../config/database');
 const { verifyToken } = require('../middleware/auth');
+const { isTripHead } = require('../utils/tripHelpers');
 const { confirmTrip, disputeTrip } = require('../utils/tripCompletion');
 
 // GET /api/v1/requests/:requestId/approvals
@@ -33,6 +34,32 @@ router.get('/:requestId/approvals', async (req, res) => {
     } catch (err) {
         console.error('Error fetching approvals:', err);
         return res.status(500).json({ success: false, message: err.message || 'Failed to fetch approval timeline' });
+    }
+});
+
+// GET /api/v1/requests/:requestId/expenses
+// Fuel and charges of a trip, for everyone involved in it: whoever asked for it, its
+// head, its driver, the Registrar and the Admin.
+router.get('/:requestId/expenses', async (req, res) => {
+    try {
+        const { data: trip, error } = await supabaseAdmin.from('transport_requests')
+            .select('id, user_id, head_id, custom_head_email, driver:drivers(user_id)')
+            .eq('id', req.params.requestId).maybeSingle();
+        if (error) throw error;
+        if (!trip) return res.status(404).json({ success: false, message: 'Request not found' });
+        const { role } = req.profile;
+        const allowed = ['admin', 'registrar'].includes(role)
+            || trip.user_id === req.user.id
+            || trip.driver?.user_id === req.user.id
+            || isTripHead(req.profile, trip);
+        if (!allowed) return res.status(403).json({ success: false, message: 'You cannot see this trip' });
+
+        const { data, error: listError } = await supabaseAdmin.from('trip_expenses')
+            .select('*').eq('request_id', trip.id).order('created_at', { ascending: true });
+        if (listError) throw listError;
+        return res.json({ success: true, expenses: data });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: err.message || 'Failed to load fuel and charges' });
     }
 });
 

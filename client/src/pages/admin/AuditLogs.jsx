@@ -95,7 +95,7 @@ const AuditLogs = () => {
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [reqs, approvs] = await Promise.all([
+      const [reqs, approvs, cars] = await Promise.all([
         // SAFE: only join 'user' — its FK is confirmed to work.
         // driver:drivers(name) was crashing because column is 'full_name' and FK may not exist.
         // vehicle/driver info is already stored as flat cols: driver_name, vehicle_id, etc.
@@ -117,7 +117,14 @@ const AuditLogs = () => {
           `)
           .order('approved_at', { ascending: false })
           .limit(500),
+
+        supabase.from('vehicles').select('id, vehicle_number'),
       ]);
+
+      // Older assignments were recorded with the vehicle's internal id: show its number
+      const carNumber = Object.fromEntries((cars.data || []).map(v => [v.id, v.vehicle_number]));
+      const readable = (comment) => comment.replace(/Vehicle ID: ([0-9a-f-]{36})/gi,
+        (_, id) => `Vehicle: ${carNumber[id.toLowerCase()] || 'no longer in the list'}`);
 
       // Surface any real errors to console for debugging
       if (reqs.error)   console.error('[AuditLogs] transport_requests ERROR:', JSON.stringify(reqs.error));
@@ -179,7 +186,7 @@ const AuditLogs = () => {
           userName: a.request?.user?.full_name, userEmail: a.request?.user?.email,
           userDept: a.request?.user?.department, destination: a.request?.place_of_visit,
           actor: a.approver?.full_name, actorRole: a.approver_role,
-          detail: a.comment ? `Comment: "${a.comment}"` : 'Decision recorded',
+          detail: a.comment ? `Comment: "${readable(a.comment)}"` : 'Decision recorded',
           turnaround: timeSince(a.request?.submitted_at, a.approved_at),
         });
       });

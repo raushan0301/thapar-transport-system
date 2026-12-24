@@ -159,7 +159,7 @@ const JourneyOptions = ({ value, onChange, errors = {}, outDate, destination }) 
           className="mt-1 w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
         <span className="text-sm">
           <span className="font-semibold text-gray-900 flex items-center gap-1.5"><Users className="w-4 h-4 text-blue-600" /> OK to share the vehicle</span>
-          <span className="text-gray-600">Others going the same way at about the same time may ride with you. You pay only for your own share of the distance.</span>
+          <span className="text-gray-600">Others going the same way at about the same time may ride with you.</span>
         </span>
       </label>
     </div>

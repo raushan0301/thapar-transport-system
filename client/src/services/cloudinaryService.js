@@ -1,4 +1,5 @@
 import api from './api';
+import compressImage from '../utils/compressImage';
 
 /**
  * Upload a file to Cloudinary immediately (no requestId needed).
@@ -8,7 +9,7 @@ export const uploadFileTemp = async (file) => {
   try {
     if (!file) throw new Error('File is required');
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append('file', await compressImage(file));
     const response = await api.post('/upload/temp', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
@@ -45,7 +46,7 @@ export const uploadAttachment = async (file, requestId) => {
   try {
     if (!file || !requestId) throw new Error('File and Request ID are required for upload');
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append('file', await compressImage(file));
     formData.append('requestId', requestId);
     const response = await api.post('/upload/attachment', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -97,7 +98,7 @@ export const uploadProfileImage = async (file) => {
     }
 
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append('file', await compressImage(file));
 
     const response = await api.post('/upload/profile', formData, {
       headers: {
@@ -113,7 +114,7 @@ export const uploadProfileImage = async (file) => {
     console.error('Upload failed:', error);
     return {
       data: null,
-      error: error.message || 'Profile image upload failed. Please try again.',
+      error: error.response?.data?.error?.message || error.message || 'Profile image upload failed. Please try again.',
     };
   }
 };

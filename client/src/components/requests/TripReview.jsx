@@ -3,6 +3,7 @@ import { CheckCircle2, AlertTriangle, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Button from '../common/Button';
 import api from '../../services/api';
+import { tripChanged } from '../../utils/tripEvents';
 
 /**
  * Shown to the person who requested a trip once the driver has finished it.
@@ -27,6 +28,7 @@ const TripReview = ({ request, userId, onDone }) => {
       await api.post(`/requests/${request.id}/${path}`, body);
       toast.success(success);
       setShowReport(false);
+      tripChanged();
       onDone?.();
     } catch (err) {
       toast.error(err.response?.data?.message || err.message || 'Something went wrong');

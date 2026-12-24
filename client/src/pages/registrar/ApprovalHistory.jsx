@@ -3,13 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
-import Badge from '../../components/common/Badge';
+import Badge, { StatusBadge } from '../../components/common/Badge';
 import { SkeletonTable } from '../../components/common/Skeleton';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { formatDate, formatTime } from '../../utils/helpers';
 import { History, Eye } from 'lucide-react';
-import { stripDriverLog } from '../../utils/driverLog';
+import { mainPurpose } from '../../utils/driverLog';
 import Pagination from '../../components/common/Pagination';
 import usePagedQuery from '../../utils/usePagedQuery';
 
@@ -58,19 +58,6 @@ const ApprovalHistory = () => {
     };
 
     const config = actionConfig[action] || { variant: 'default', label: action };
-    return <Badge variant={config.variant}>{config.label}</Badge>;
-  };
-
-  const getStatusBadge = (status) => {
-    const statusConfig = {
-      approved_awaiting_vehicle: { variant: 'success', label: 'Awaiting Vehicle' },
-      vehicle_assigned: { variant: 'success', label: 'Vehicle Assigned' },
-      travel_completed: { variant: 'default', label: 'Travel Completed' },
-      closed: { variant: 'default', label: 'Closed' },
-      rejected: { variant: 'danger', label: 'Rejected' },
-    };
-
-    const config = statusConfig[status] || { variant: 'default', label: status };
     return <Badge variant={config.variant}>{config.label}</Badge>;
   };
 
@@ -140,28 +127,28 @@ const ApprovalHistory = () => {
             <table className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Request ID
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Requester
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Purpose
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Place
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Your Action
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Current Status
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Approved On
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Actions
                   </th>
                 </tr>
@@ -169,32 +156,32 @@ const ApprovalHistory = () => {
               <tbody className="bg-white divide-y divide-gray-200">
                 {approvals.map((approval) => (
                   <tr key={approval.id} className="hover:bg-gray-50">
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                    <td className="px-4 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
                       {approval.request?.request_number || 'N/A'}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                    <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-900">
                       <div>{approval.request?.user?.full_name || 'N/A'}</div>
                       <div className="text-xs text-gray-500">{approval.request?.user?.email}</div>
                     </td>
-                    <td className="px-6 py-4 text-sm text-gray-900">
-                      <div className="max-w-xs truncate" title={stripDriverLog(approval.request?.purpose)}>
-                        {stripDriverLog(approval.request?.purpose) || 'N/A'}
+                    <td className="px-4 py-4 text-sm text-gray-900">
+                      <div className="max-w-[12rem] truncate" title={mainPurpose(approval.request?.purpose)}>
+                        {mainPurpose(approval.request?.purpose) || 'N/A'}
                       </div>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                    <td className="px-4 py-4 text-sm text-gray-900">
                       {approval.request?.place_of_visit || 'N/A'}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    <td className="px-4 py-4 whitespace-nowrap">
                       {getActionBadge(approval.action)}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      {getStatusBadge(approval.request?.current_status)}
+                    <td className="px-4 py-4 whitespace-nowrap">
+                      {approval.request && <StatusBadge status={approval.request.current_status} />}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-500">
                       <div>{formatDate(approval.approved_at)}</div>
                       <div className="text-xs text-gray-400">{formatTime(approval.approved_at)}</div>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm">
+                    <td className="px-4 py-4 whitespace-nowrap text-sm">
                       <Button
                         variant="secondary"
                         size="sm"

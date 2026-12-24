@@ -13,7 +13,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverService';
-import { stripDriverLog } from '../../utils/driverLog';
+import { mainPurpose } from '../../utils/driverLog';
 import DriverTripModal from '../../components/driver/DriverTripModal';
 import SharedTripList from '../../components/driver/SharedTripList';
 
@@ -216,10 +216,10 @@ const DriverDashboard = () => {
                   </div>
 
                   {/* Purpose */}
-                  {stripDriverLog(currentTrip.purpose) && (
+                  {mainPurpose(currentTrip.purpose) && (
                     <div className="px-5 py-4">
                       <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Purpose of Visit</p>
-                      <p className="text-sm text-gray-700 leading-relaxed line-clamp-2">{stripDriverLog(currentTrip.purpose)}</p>
+                      <p className="text-sm text-gray-700 leading-relaxed line-clamp-2">{mainPurpose(currentTrip.purpose)}</p>
                     </div>
                   )}
 

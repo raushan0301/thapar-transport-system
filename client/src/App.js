@@ -4,6 +4,8 @@ import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
 import AppRoutes from './routes/AppRoutes';
+import ScrollToTop from './components/common/ScrollToTop';
+import PendingConfirmation from './components/requests/PendingConfirmation';
 
 // Driver-only parts (GPS sharing, app updates) are downloaded only for drivers and
 // inside the Android app, so everyone else's first load stays small.
@@ -30,7 +32,9 @@ function App() {
     <BrowserRouter>
       <AuthProvider>
         <NotificationProvider>
+          <ScrollToTop />
           <AppRoutes />
+          <PendingConfirmation />
           <DriverExtras />
           <Toaster
             position="top-right"

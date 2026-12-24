@@ -127,7 +127,7 @@ const LiveFleet = () => {
     const onLocation = (raw) => setTrips((prev) => {
       const p = { ...raw, request_id: keyOf(raw) };
       if (!prev.some((t) => t.request_id === p.request_id)) { load(); return prev; } // a new trip appeared
-      return prev.map((t) => (t.request_id === p.request_id ? { ...t, last_point: p } : t));
+      return prev.map((t) => (t.request_id === p.request_id ? { ...t, last_point: p, state: p.state || t.state } : t));
     });
     const onState = (raw) => {
       const s = { ...raw, request_id: keyOf(raw), current_status: raw.trip_id ? (raw.trip_status === 'in_progress' ? 'in_progress' : raw.trip_status ? 'vehicle_assigned' : null) : raw.current_status };

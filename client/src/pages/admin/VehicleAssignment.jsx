@@ -87,7 +87,7 @@ const VehicleAssignment = () => {
       // Note: Both 'pending_vehicle' and 'approved_awaiting_vehicle' indicate awaiting vehicle
       const { data: requestsData, error: requestsError } = await supabase
         .from('transport_requests')
-        .select('*, user:users!transport_requests_user_id_fkey(full_name, email)')
+        .select('*, user:users!transport_requests_user_id_fkey(full_name, email, department, phone)')
         .in('current_status', ['pending_vehicle', 'approved_awaiting_vehicle'])
         .order('submitted_at', { ascending: false });
 
@@ -100,7 +100,8 @@ const VehicleAssignment = () => {
           .from('approvals')
           .select('request_id, approver_role, action, comment')
           .in('request_id', requestIds)
-          .eq('action', 'approved');
+          .eq('action', 'approved')
+          .order('approved_at', { ascending: false }); // the latest approval counts
 
         // Add approval info to requests
         requestsData.forEach(request => {
@@ -213,7 +214,7 @@ const VehicleAssignment = () => {
           approver_id: user.id,
           approver_role: 'admin',
           action: 'vehicle_assigned',
-          comment: `Vehicle ID: ${selectedVehicle}, Driver: ${finalDriverName}`,
+          comment: `Vehicle: ${vehicles.find(v => v.id === selectedVehicle)?.vehicle_number || 'unknown'}, Driver: ${finalDriverName}`,
           approved_at: new Date().toISOString(),
         }]);
 
@@ -320,39 +321,40 @@ const VehicleAssignment = () => {
           </div>
         ) : (
           <div className="bg-white rounded-xl shadow-lg border border-gray-200 overflow-hidden" style={{ animation: 'slideUp 0.6s ease-out', animationDelay: '200ms', opacity: 0, animationFillMode: 'forwards' }}>
+            <div className="overflow-x-auto">
             <table className="w-full">
               <thead className="bg-gray-50 border-b border-gray-200">
                 <tr>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Request #</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">User</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Date</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Destination</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Persons</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Approved By</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">Action</th>
+                  <th className="px-4 py-4 text-left text-sm font-semibold text-gray-900">Request #</th>
+                  <th className="px-4 py-4 text-left text-sm font-semibold text-gray-900">User</th>
+                  <th className="px-4 py-4 text-left text-sm font-semibold text-gray-900">Journey Date</th>
+                  <th className="px-4 py-4 text-left text-sm font-semibold text-gray-900">Destination</th>
+                  <th className="px-4 py-4 text-left text-sm font-semibold text-gray-900">Persons</th>
+                  <th className="px-4 py-4 text-left text-sm font-semibold text-gray-900">Approved By</th>
+                  <th className="px-4 py-4 text-left text-sm font-semibold text-gray-900">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredRequests.map((req, i) => (
                   <tr key={req.id} className="border-b border-gray-100 hover:bg-green-50 transition-colors" style={{ animation: 'slideRight 0.4s ease-out', animationDelay: `${i * 50}ms`, opacity: 0, animationFillMode: 'forwards' }}>
-                    <td className="px-6 py-4">
+                    <td className="px-4 py-4">
                       <span className="font-semibold text-green-600">{req.request_number}</span>
                       <div className="flex flex-wrap gap-1 mt-1">
                         {req.journey === 'return' && <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-blue-100 text-blue-800">Return {formatDate(req.return_date)} {req.return_time?.slice(0, 5)}</span>}
                         {req.share_ok === false && <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-amber-100 text-amber-800">No sharing</span>}
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-gray-900">{req.user?.full_name}</td>
-                    <td className="px-6 py-4 text-gray-600">{formatDate(req.date_of_visit)}</td>
-                    <td className="px-6 py-4 text-gray-900">{req.place_of_visit}</td>
-                    <td className="px-6 py-4 text-gray-600">{req.number_of_persons}</td>
-                    <td className="px-6 py-4">
+                    <td className="px-4 py-4 text-gray-900">{req.user?.full_name}</td>
+                    <td className="px-4 py-4 text-gray-600">{formatDate(req.date_of_visit)}</td>
+                    <td className="px-4 py-4 text-gray-900">{req.place_of_visit}</td>
+                    <td className="px-4 py-4 text-gray-600">{req.number_of_persons}</td>
+                    <td className="px-4 py-4">
                       <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">
                         {req.approved_by ? req.approved_by.toUpperCase() : 'N/A'}
                       </span>
                     </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
+                    <td className="px-4 py-4">
+                      <div className="flex flex-wrap items-center gap-2 min-w-[9rem]">
                         {req.journey === 'return' ? (
                           <Button variant="primary" size="sm" onClick={() => setPlanKeys([`${req.id}:out`])}>Plan trip</Button>
                         ) : (
@@ -370,6 +372,7 @@ const VehicleAssignment = () => {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
       </DashboardLayout>

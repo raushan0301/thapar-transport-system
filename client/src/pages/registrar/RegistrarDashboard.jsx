@@ -9,7 +9,7 @@ import { supabase } from '../../services/supabase';
 import { countOf, runCount } from '../../utils/queries';
 import { formatDate } from '../../utils/helpers';
 import { FileText, Clock, CheckCircle2, XCircle, ArrowRight, Activity } from 'lucide-react';
-import { stripDriverLog } from '../../utils/driverLog';
+import { mainPurpose } from '../../utils/driverLog';
 
 const RegistrarDashboard = () => {
   const navigate = useNavigate();
@@ -117,7 +117,7 @@ const RegistrarDashboard = () => {
                         <div className="flex items-center justify-between">
                           <div className="flex-1 min-w-0">
                             <p className="font-semibold text-gray-900 group-hover/item:text-amber-600 transition-colors">{req.request_number}</p>
-                            <p className="text-sm text-gray-600 truncate mt-1">{stripDriverLog(req.purpose)}</p>
+                            <p className="text-sm text-gray-600 truncate mt-1">{mainPurpose(req.purpose)}</p>
                             <p className="text-xs text-gray-500 mt-1">{formatDate(req.date_of_visit)}</p>
                           </div>
                           <div className="ml-4 transform group-hover/item:scale-110 transition-transform duration-300"><StatusBadge status={req.current_status} /></div>

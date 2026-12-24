@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Navigation, AlertTriangle, MapPinOff, Settings2 } from 'lucide-react';
 import { App as CapApp } from '@capacitor/app';
 import { useAuth } from '../../context/AuthContext';
 import { fetchMySchedule } from '../../services/trackingApi';
 import {
-  isNativeApp, startWatching, uploadPoints, scheduleTripReminders, deviceStatus,
+  isNativeApp, startWatching, uploadPoints, scheduleTripReminders, keepOneNotificationChannel,
 } from '../../services/driverDevice';
+import useDeviceSetup from '../../utils/useDeviceSetup';
+import { onTripChanged } from '../../utils/tripEvents';
 
 /**
  * Shares the driver's location while a trip's tracking window is open
@@ -23,8 +25,8 @@ import {
 
 const SCHEDULE_EVERY_MS = 2 * 60 * 1000;
 const SEND_EVERY_MS = 15 * 1000;
-const MIN_GAP_MS = 5 * 1000;   // at most one point every 5 seconds
-const MIN_MOVE_M = 10;          // ...unless the car moved at least this far
+const MIN_MOVE_M = 10;            // save a point each time the car has moved this far
+const STILL_EVERY_MS = 30 * 1000; // ...and now and then while it stands still, so it stays "live"
 const QUEUE_KEY = 'ttms.gpsQueue';
 const MAX_QUEUE = 5000;
 
@@ -35,6 +37,8 @@ const metres = (a, b) => {
     + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 };
+
+const SETUP_NAMES = { location: 'Location', notifications: 'Notifications', battery: 'Battery setting', autostart: 'Auto start' };
 
 const loadQueue = () => {
   try { return JSON.parse(localStorage.getItem(QUEUE_KEY)) || {}; } catch { return {}; }
@@ -47,9 +51,14 @@ const DriverLocationSharing = () => {
   const { profile } = useAuth();
   const isDriver = profile?.role === 'driver';
   const native = isNativeApp();
+  const { pathname } = useLocation();
   const [trip, setTrip] = useState(null);       // the trip being shared
   const [problem, setProblem] = useState(null); // { message, kind }
-  const [setupMissing, setSetupMissing] = useState(0);
+  const [attempt, setAttempt] = useState(0);    // goes up to start the GPS again
+  const { status: device, missing, blocking } = useDeviceSetup(isDriver);
+  const locationAllowed = device?.location;
+  const problemKind = useRef(null);
+  problemKind.current = problem?.kind;
   const queue = useRef(loadQueue());           // request id -> points
   const lastPoint = useRef(null);
   const wakeLock = useRef(null);
@@ -113,15 +122,22 @@ const DriverLocationSharing = () => {
     if (!isDriver) return undefined;
     refreshSchedule();
     const timer = setInterval(refreshSchedule, SCHEDULE_EVERY_MS);
+    const stopListening = onTripChanged(refreshSchedule); // started or finished: share or stop right away
     let resumeHandle = null;
     if (native) {
-      CapApp.addListener('resume', () => { refreshSchedule(); flush(); })
+      keepOneNotificationChannel();
+      CapApp.addListener('resume', () => {
+        refreshSchedule();
+        flush();
+        // Back from the phone's settings, perhaps with location now on
+        if (problemKind.current === 'permission') setAttempt((n) => n + 1);
+      })
         .then((h) => { resumeHandle = h; })
         .catch(() => {});
-      deviceStatus().then((s) => setSetupMissing(s?.missing?.length || 0));
     }
     return () => {
       clearInterval(timer);
+      stopListening();
       clearTimeout(nextCheck.current);
       resumeHandle?.remove?.();
     };
@@ -131,18 +147,21 @@ const DriverLocationSharing = () => {
   useEffect(() => {
     if (!isDriver || !trip) return undefined;
     const requestId = trip.request_id;
+    lastPoint.current = null;
 
     const stopWatching = startWatching({
       onPoint: (p) => {
         setProblem(null);
         const t = new Date(p.recorded_at).getTime();
         const prev = lastPoint.current;
-        if (prev && t - prev.t < MIN_GAP_MS && metres(prev, p) < MIN_MOVE_M) return;
+        if (prev && t - prev.t < STILL_EVERY_MS && metres(prev, p) < MIN_MOVE_M) return;
+        const first = !prev;
         lastPoint.current = { ...p, t };
         const list = queue.current[requestId] || [];
         list.push(p);
         queue.current[requestId] = list.slice(-MAX_QUEUE);
         saveQueue(queue.current);
+        if (first) flush(); // show the car straight away
       },
       onError: (message, kind) => setProblem({ message, kind }),
     });
@@ -172,38 +191,34 @@ const DriverLocationSharing = () => {
       wakeLock.current = null;
       flush();
     };
-  }, [isDriver, trip, native, flush]);
+  }, [isDriver, trip, native, flush, attempt, locationAllowed]);
 
   if (!isDriver) return null;
 
-  // In the app, before any trip: remind the driver to finish setup
-  if (!trip) {
-    if (!native || !setupMissing) return null;
+  // In the app: a permission is off. During a trip only the ones that stop sharing matter.
+  const toDo = trip ? blocking : missing;
+  if (toDo.length) {
+    if (pathname === '/driver/app-setup') return null; // already there
     return (
       <div className="fixed bottom-0 inset-x-0 z-[1500] px-3 pb-3 pointer-events-none">
         <Link to="/driver/app-setup" className="max-w-xl mx-auto rounded-2xl shadow-2xl px-4 py-3 flex items-center gap-3 pointer-events-auto bg-amber-500 text-white">
-          <Settings2 className="w-5 h-5 shrink-0" />
-          <p className="text-sm font-bold">Finish app setup: {setupMissing} step{setupMissing === 1 ? '' : 's'} left, so trips are tracked reliably</p>
+          <Settings2 className="w-6 h-6 shrink-0" />
+          <p className="flex-1 font-bold text-white">{toDo.map((k) => SETUP_NAMES[k]).join(', ')} {toDo.length === 1 ? 'is' : 'are'} off</p>
+          <span className="px-3 py-1.5 bg-white text-amber-700 rounded-lg text-sm font-bold">Turn on</span>
         </Link>
       </div>
     );
   }
+  if (!trip) return null;
 
   const Icon = problem ? (problem.kind === 'permission' ? MapPinOff : AlertTriangle) : Navigation;
   return (
     <div className="fixed bottom-0 inset-x-0 z-[1500] px-3 pb-3 pointer-events-none">
-      <div className={`max-w-xl mx-auto rounded-2xl shadow-2xl px-4 py-3 flex items-start gap-3 pointer-events-auto ${problem ? 'bg-amber-500 text-white' : 'bg-gray-900 text-white'}`}>
-        <Icon className={`w-5 h-5 mt-0.5 shrink-0 ${problem ? '' : 'animate-pulse text-green-400'}`} />
-        <div className="text-sm">
-          <p className="font-bold">{problem?.message || `Sharing your location · ${trip.request_number}`}</p>
-          <p className="text-xs opacity-80">
-            {native
-              ? 'You can lock the phone, take calls or use Google Maps. Sharing stops by itself when you finish the trip.'
-              : 'Keep this screen open and switched on during the trip. Location stops if you lock the phone or switch apps.'}
-          </p>
-          {native && problem?.kind === 'permission' && (
-            <Link to="/driver/app-setup" className="text-xs font-bold underline">Open app setup</Link>
-          )}
+      <div className={`max-w-xl mx-auto rounded-2xl shadow-2xl px-4 py-3 flex items-center gap-3 pointer-events-auto ${problem ? 'bg-amber-500 text-white' : 'bg-gray-900 text-white'}`}>
+        <Icon className={`w-5 h-5 shrink-0 ${problem ? '' : 'animate-pulse text-green-400'}`} />
+        <div className="text-sm min-w-0">
+          <p className="font-bold text-white">{problem?.message || `Location is ON · ${trip.request_number}`}</p>
+          {!native && <p className="text-xs opacity-80">Keep this page open and the screen on during the trip.</p>}
         </div>
       </div>
     </div>

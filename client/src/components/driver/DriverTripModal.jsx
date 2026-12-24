@@ -6,6 +6,8 @@ import {
 import {
   verifyTripOtp, startTrip, addTripExpense, removeTripExpense, finishTrip, fetchTripExpenses, EXPENSE_LABELS,
 } from '../../services/tripService';
+import useDeviceSetup from '../../utils/useDeviceSetup';
+import { SetupNeeded } from './SetupSteps';
 
 const inputCls = 'w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
 const labelCls = 'block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5';
@@ -20,9 +22,9 @@ const PhotoInput = ({ label, file, onChange, accept = 'image/*' }) => {
       <span className={labelCls}>{label} <span className="text-red-500">*</span></span>
       <label className="flex items-center gap-3 p-3 border-2 border-dashed border-gray-200 rounded-xl cursor-pointer hover:border-blue-400 hover:bg-blue-50/40 transition-colors">
         {preview
-          ? <img src={preview} alt="" className="w-16 h-16 rounded-lg object-cover" />
-          : <div className="w-16 h-16 rounded-lg bg-gray-100 flex items-center justify-center"><Camera className="w-6 h-6 text-gray-400" /></div>}
-        <span className="text-sm text-gray-600">{file ? file.name : 'Take or choose a photo'}</span>
+          ? <img src={preview} alt="" className="w-16 h-16 shrink-0 rounded-lg object-cover" />
+          : <div className="w-16 h-16 shrink-0 rounded-lg bg-gray-100 flex items-center justify-center"><Camera className="w-6 h-6 text-gray-400" /></div>}
+        <span className={`text-sm min-w-0 ${file ? 'font-bold text-green-700' : 'text-gray-600'}`}>{file ? 'Photo added. Tap to change.' : 'Take or choose a photo'}</span>
         <input type="file" accept={accept} capture="environment" className="hidden"
           onChange={(e) => onChange(e.target.files?.[0] || null)} />
       </label>
@@ -34,6 +36,7 @@ const PhotoInput = ({ label, file, onChange, accept = 'image/*' }) => {
 const StartTrip = ({ trip, onStarted }) => {
   const [otp, setOtp] = useState('');
   const [verified, setVerified] = useState(false);
+  const { status, blocking } = useDeviceSetup();
   const [meter, setMeter] = useState('');
   const [photo, setPhoto] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -66,6 +69,9 @@ const StartTrip = ({ trip, onStarted }) => {
       setBusy(false);
     }
   };
+
+  // No OTP until the phone can share the trip
+  if (blocking.length) return <SetupNeeded status={status} blocking={blocking} />;
 
   if (!verified) {
     return (
@@ -323,8 +329,8 @@ const DriverTripModal = ({ trip, onClose, onChanged }) => {
   const started = trip.current_status === 'in_progress';
   const done = () => { onChanged?.(); onClose(); };
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 overflow-y-auto">
-      <div className="bg-white rounded-3xl shadow-2xl max-w-xl w-full max-h-[95vh] flex flex-col">
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 pb-24">
+      <div className="bg-white rounded-3xl shadow-2xl max-w-xl w-full max-h-full flex flex-col">
         <div className="p-5 flex items-center justify-between bg-gradient-to-r from-blue-600 to-indigo-700 rounded-t-3xl">
           <div>
             <h2 className="text-lg font-bold text-white">{started ? 'Trip in Progress' : 'Start Trip'}</h2>

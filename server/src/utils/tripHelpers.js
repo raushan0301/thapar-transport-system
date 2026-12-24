@@ -44,4 +44,8 @@ const requirePhoto = (res, file, what) => {
     return true;
 };
 
-module.exports = { fail, checkOtp, readNumber, requirePhoto, OTP_TRIES };
+// Whether this person is the head a request was sent to
+const isTripHead = (profile, trip) => profile?.role === 'head'
+    && (trip.head_id === profile.id || (!!profile.email && trip.custom_head_email === profile.email));
+
+module.exports = { fail, isTripHead, checkOtp, readNumber, requirePhoto, OTP_TRIES };

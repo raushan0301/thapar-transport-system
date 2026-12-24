@@ -9,7 +9,7 @@ import { supabase } from '../../services/supabase';
 import { countOf, runCount } from '../../utils/queries';
 import { formatDate } from '../../utils/helpers';
 import { FileText, Clock, CheckCircle2, XCircle, Plus, ArrowRight, Activity } from 'lucide-react';
-import { stripDriverLog } from '../../utils/driverLog';
+import { mainPurpose } from '../../utils/driverLog';
 
 const UserDashboard = () => {
   const navigate = useNavigate();
@@ -216,7 +216,7 @@ const UserDashboard = () => {
                               {request.request_number}
                             </p>
                             <p className="text-sm text-gray-600 truncate mt-1">
-                              {stripDriverLog(request.purpose)}
+                              {mainPurpose(request.purpose)}
                             </p>
                             <p className="text-xs text-gray-500 mt-1">
                               {formatDate(request.date_of_visit)}

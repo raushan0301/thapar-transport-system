@@ -9,7 +9,9 @@ const storage = multer.memoryStorage();
 const upload = multer({
     storage,
     limits: {
-        fileSize: 5 * 1024 * 1024 // 5MB
+        // Photos over the 5 MB storage limit are shrunk before they are stored (see
+        // cloudinaryService). The website shrinks them first, so this is rarely needed.
+        fileSize: 20 * 1024 * 1024
     }
 });
 

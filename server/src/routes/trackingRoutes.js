@@ -10,8 +10,9 @@ const express = require('express');
 const router = express.Router();
 const { supabaseAdmin } = require('../config/database');
 const {
-    TRACKING, trackingWindow, isTrackingOpen, liveState, cleanPoint, tripClock,
+    TRACKING, trackingWindow, pointsCountFrom, isTrackingOpen, liveState, cleanPoint, tripClock,
 } = require('../services/trackingService');
+const { isTripHead } = require('../utils/tripHelpers');
 const { requestsInTrips, loadTrip } = require('../services/tripService');
 const { matrix } = require('../services/tripPlanner');
 const store = require('../services/trackingStore');
@@ -20,7 +21,7 @@ const realtime = require('../realtime/socket');
 const fail = (res, status, message, extra = {}) => res.status(status).json({ success: false, message, ...extra });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const TRIP_FIELDS = 'id, request_number, user_id, driver_id, vehicle_id, current_status, date_of_visit, time_of_visit, '
+const TRIP_FIELDS = 'id, request_number, user_id, head_id, custom_head_email, driver_id, vehicle_id, current_status, date_of_visit, time_of_visit, '
     + 'place_of_visit, trip_started_at, opening_meter, closing_meter, total_distance, '
     + 'pickup_address, pickup_lat, pickup_lng, destination_address, destination_lat, destination_lng, '
     + 'gps_distance_km, gps_points, gps_gap_minutes, gps_meter_mismatch';
@@ -53,25 +54,23 @@ const saveSharedPoints = async (req, res, tripId, points) => {
     if (!isTrackingOpen(clock, now)) {
         return fail(res, 409, 'Location sharing is not open for this trip', { tracking: false, ...windowInfo(clock) });
     }
-    // Points count from the window opening, or from the start if the driver set off earlier
-    const windowOpens = trackingWindow(clock)?.opensAt;
-    const startedAt = trip.started_at ? new Date(trip.started_at) : null;
-    const opensAt = startedAt && windowOpens && startedAt < windowOpens ? startedAt : windowOpens;
+    const opensAt = pointsCountFrom(clock);
     const clean = points.map((p) => cleanPoint(p, now)).filter((p) => p && (!opensAt || new Date(p.recorded_at) >= opensAt));
     const unique = [...new Map(clean.map((p) => [p.recorded_at, p])).values()].sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
     const saved = await store.savePoints(trip.id, driver.id, unique, 'trip_id');
     const newest = unique[unique.length - 1];
+    const state = liveState(clock, newest?.recorded_at, now);
     if (newest) {
         const { data: legs } = await supabaseAdmin.from('trip_legs').select('request_id').eq('trip_id', trip.id).in('status', ['planned', 'aboard']);
-        realtime.emitSharedLocation(trip.id, [...new Set((legs || []).map((l) => l.request_id))], newest);
+        realtime.emitSharedLocation(trip.id, [...new Set((legs || []).map((l) => l.request_id))], newest, state);
     }
-    res.json({ success: true, accepted: saved, dropped: points.length - unique.length, tracking: true, state: liveState(clock, newest?.recorded_at, now) });
+    res.json({ success: true, accepted: saved, dropped: points.length - unique.length, tracking: true, state });
 };
 
 /**
  * POST /tracking/points  { request_id, points: [{ lat, lng, accuracy, speed, heading, recorded_at }] }
  * Only the trip's driver, only while tracking is open. Points from before the window opened
- * are dropped. A batch sent twice is stored once.
+ * (or before the driver started, if that was earlier) are dropped. A batch sent twice is stored once.
  */
 router.post('/points', async (req, res) => {
     try {
@@ -94,7 +93,7 @@ router.post('/points', async (req, res) => {
             return fail(res, 409, 'Location sharing is not open for this trip', { tracking: false, ...windowInfo(trip) });
         }
 
-        const opensAt = trackingWindow(trip)?.opensAt;
+        const opensAt = pointsCountFrom(trip);
         const clean = points
             .map((p) => cleanPoint(p, now))
             .filter((p) => p && (!opensAt || new Date(p.recorded_at) >= opensAt));
@@ -104,14 +103,15 @@ router.post('/points', async (req, res) => {
 
         const saved = await store.savePoints(trip.id, driver.id, unique);
         const newest = unique[unique.length - 1];
-        if (newest) realtime.emitLocation(trip.id, newest);
+        const state = liveState(trip, newest?.recorded_at, now);
+        if (newest) realtime.emitLocation(trip.id, newest, state);
 
         res.json({
             success: true,
             accepted: saved,
             dropped: points.length - unique.length,
             tracking: true,
-            state: liveState(trip, newest?.recorded_at, now),
+            state,
         });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
@@ -322,7 +322,7 @@ router.get('/trips/:id', async (req, res) => {
         ]);
         if (!trip) return fail(res, 404, 'Trip not found');
 
-        let allowed = office || trip.user_id === req.user.id;
+        let allowed = office || trip.user_id === req.user.id || isTripHead(req.profile, trip);
         if (!allowed && trip.driver_id) allowed = !!driver && driver.id === trip.driver_id;
         if (!allowed) return fail(res, 403, 'You cannot see this trip');
 
