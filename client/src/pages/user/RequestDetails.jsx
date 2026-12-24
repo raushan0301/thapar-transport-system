@@ -11,6 +11,7 @@ import { ArrowLeft, User, MapPin, Calendar, Users, Car, Info, Clock, CheckCircle
 import toast from 'react-hot-toast';
 import RequestActions from '../../components/requests/RequestActions';
 import TripReview from '../../components/requests/TripReview';
+import TripProblemCard from '../../components/requests/TripProblemCard';
 import JourneyCard from '../../components/requests/JourneyCard';
 import TripOtpCard from '../../components/requests/TripOtpCard';
 import TripMapSection from '../../components/maps/TripMapSection';
@@ -21,7 +22,7 @@ import { stripDriverLog } from '../../utils/driverLog';
 const RequestDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const [request, setRequest] = useState(null);
   const [approvals, setApprovals] = useState([]);
   const [approvalsLoading, setApprovalsLoading] = useState(true);
@@ -157,6 +158,9 @@ const RequestDetails = () => {
 
         {/* The requester confirms the trip once the driver has finished it */}
         <TripReview request={request} userId={user?.id} onDone={fetchRequestDetails} />
+
+        {/* The Admin settles a problem the requester reported */}
+        <TripProblemCard request={request} role={profile?.role} onDone={fetchRequestDetails} />
 
         {/* One way or return, sharing, and the planned trips */}
         <JourneyCard request={request} userId={user?.id} />
