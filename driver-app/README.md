@@ -49,6 +49,10 @@ The APK is signed with the key in `android/keystore.properties` (kept out of git
 **Back up the .jks file and its passwords.** Without them, a new version can't be
 installed over the old one; drivers would have to uninstall and reinstall.
 
+The first key was lost, so version 1.1 (`versionCode` 2) and later use a second one, made on
+25 December 2026. `SIGNED_FROM` in `scripts/publish-apk.js` tells the website which installed
+versions must be uninstalled first.
+
 ## New version
 
 1. Raise `versionCode` and `versionName` in `android/app/build.gradle`.

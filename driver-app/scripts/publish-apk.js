@@ -5,6 +5,10 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+// The first version signed with the current key. Phones refuse it over an older one, so the
+// website tells those drivers to uninstall first. Raise this only if the key changes again.
+const SIGNED_FROM = 2;
+
 const root = path.resolve(__dirname, '..');
 const apk = path.join(root, 'android/app/build/outputs/apk/release/app-release.apk');
 const gradle = fs.readFileSync(path.join(root, 'android/app/build.gradle'), 'utf8');
@@ -30,6 +34,7 @@ fs.copyFileSync(apk, path.join(outDir, 'ttms-driver.apk'));
 const info = {
   versionName,
   versionCode,
+  signedFrom: SIGNED_FROM,
   file: '/downloads/ttms-driver.apk',
   sizeBytes: bytes.length,
   sha256: crypto.createHash('sha256').update(bytes).digest('hex'),

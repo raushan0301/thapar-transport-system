@@ -18,6 +18,10 @@ export const installedApp = async () => {
   }
 };
 
+/** The installed app was signed with an earlier key: Android won't update it, it must be uninstalled first. */
+export const mustReinstall = (installed, latest) =>
+  !!installed && !!latest && installed.versionCode < (latest.signedFrom || 0);
+
 export const apkUrl = (latest) => `${window.location.origin}${latest.file}?v=${latest.versionCode}`;
 
 /** Starts the APK download. Inside the app it opens the phone's browser, which can install it. */
