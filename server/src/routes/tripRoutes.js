@@ -7,6 +7,7 @@
  *   POST   /trips                        create a trip: journeys, vehicle, driver, optional stop order
  *   POST   /trips/:id/remove-leg         take one passenger's journey off a planned trip (split)
  *   POST   /trips/:id/cancel             cancel a planned trip
+ *   POST   /trips/:id/correct-meter      { opening_meter, closing_meter, reason } fix a wrong reading
  *
  * Driver:
  *   GET    /trips/mine                   my planned and running trips with their stops
@@ -413,6 +414,63 @@ router.post('/:id/cancel', handle(async (req, res) => {
     }
     realtime.emitSharedState(trip.id, trip.legs.map((l) => l.request_id), 'ended', 'cancelled');
     res.json({ success: true, message: `${trip.trip_number} cancelled` });
+}));
+
+// The meter as the driver left it cannot be changed by anyone but the Admin, and every change
+// keeps the reading it replaced. While the car is out only the opening reading exists.
+// Bills stay as they are: they count the km with the passenger in the car, not the meter.
+const MAX_METER = 9999999;
+router.post('/:id/correct-meter', handle(async (req, res) => {
+    if (!isAdmin(req)) return fail(res, 403, 'Only the Admin can correct a meter reading');
+    if (!UUID.test(req.params.id)) return fail(res, 404, 'Trip not found');
+    const { data: trip, error } = await db.from('trips')
+        .select('id, trip_number, status, opening_meter, closing_meter, gps_distance_km').eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!trip) return fail(res, 404, 'Trip not found');
+    const finished = trip.status === 'completed';
+    if (!finished && trip.status !== 'in_progress') return fail(res, 409, 'This trip has no meter reading to correct');
+
+    const read = (value) => { const n = readNumber(value); return n === null ? null : Math.round(n); };
+    const opening = read(req.body?.opening_meter);
+    const closing = finished ? read(req.body?.closing_meter) : null;
+    const reason = String(req.body?.reason || '').trim().slice(0, 500);
+    if (opening === null || opening < 0) return fail(res, 400, 'Please enter the opening meter reading');
+    if (finished && closing === null) return fail(res, 400, 'Please enter the closing meter reading');
+    if (finished && closing <= opening) return fail(res, 400, `Closing reading must be more than the opening reading (${opening})`);
+    if (Math.max(opening, closing || 0) > MAX_METER) return fail(res, 400, 'This meter reading is too large');
+    if (!reason) return fail(res, 400, 'Please say why the reading is being corrected');
+    if (opening === trip.opening_meter && closing === trip.closing_meter) return fail(res, 400, 'These are the readings already saved');
+
+    // Logged first, so a reading can never change without a record of the old one
+    const { data: legs, error: legsError } = await db.from('trip_legs').select('request_id').eq('trip_id', trip.id).neq('status', 'cancelled');
+    if (legsError) throw legsError;
+    const { data: entry, error: logError } = await db.from('audit_logs').insert([{
+        // The name is kept in the entry: a user id here would stop that user from being deleted
+        action: trips.METER_CORRECTED, entity_type: 'trip', entity_id: trip.id,
+        metadata: {
+            trip_number: trip.trip_number,
+            request_ids: [...new Set(legs.map((l) => l.request_id))],
+            by: req.profile.full_name || 'Admin',
+            reason,
+            from: { opening_meter: trip.opening_meter, closing_meter: trip.closing_meter },
+            to: { opening_meter: opening, closing_meter: closing },
+        },
+    }]).select('id').single();
+    if (logError) throw logError;
+
+    const meterKm = finished ? closing - opening : null;
+    let change = db.from('trips').update({
+        opening_meter: opening,
+        ...(finished ? { closing_meter: closing, meter_km: meterKm, gps_meter_mismatch: meterMismatch(trip.gps_distance_km, meterKm) } : {}),
+    }).eq('id', trip.id).eq('status', trip.status).eq('opening_meter', trip.opening_meter);
+    if (finished) change = change.eq('closing_meter', trip.closing_meter);
+    const { data: saved, error: saveError } = await change.select('id, opening_meter, closing_meter, meter_km').maybeSingle();
+    if (saveError || !saved) {
+        await db.from('audit_logs').delete().eq('id', entry.id); // nothing was changed after all
+        if (saveError) throw saveError;
+        return fail(res, 409, 'This trip has just changed. Refresh the page and try again');
+    }
+    res.json({ success: true, message: `Meter reading of ${trip.trip_number} corrected`, trip: saved });
 }));
 
 // ─── Join a car already going ───────────────────────────────────────────────

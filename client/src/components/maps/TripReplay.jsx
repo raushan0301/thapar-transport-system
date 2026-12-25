@@ -5,6 +5,7 @@ import { TILE_URL, TILE_ATTRIBUTION, DEFAULT_CENTER, pickupIcon, destinationIcon
 import { metresBetween } from '../../utils/geo';
 import AnimatedCar from './AnimatedCar';
 import { fetchTripTracking } from '../../services/trackingApi';
+import { onTripChanged } from '../../utils/tripEvents';
 
 const GAP_MS = 2 * 60 * 1000;
 const STOP_MS = 5 * 60 * 1000;
@@ -72,6 +73,12 @@ const TripReplay = ({ requestId }) => {
 
   useEffect(() => {
     fetchTripTracking(requestId).then(setData).catch((e) => setError(e.message || 'Could not load the route'));
+    // The Admin corrected the meter: take the new figures, and keep the map if that fails
+    return onTripChanged(() => {
+      fetchTripTracking(requestId)
+        .then((now) => setData((d) => (d ? { ...d, trip: { ...d.trip, gps: now.trip.gps } } : now)))
+        .catch(() => {});
+    });
   }, [requestId]);
 
   // Only the trip itself (from the start), not the drive to the pickup
@@ -130,7 +137,7 @@ const TripReplay = ({ requestId }) => {
   const { pickup, destination, gps, billed_km: billedKm } = data.trip;
   // One line for each car, with what its GPS and its meter measured
   const measured = (gps?.cars || [gps]).filter((c) => c?.distance_km != null);
-  const mismatch = measured.some((c) => c.meter_mismatch);
+  const mismatch = measured.some((c) => c.meter_mismatch && !c.meter_corrected);
   if (pts.length < 2 && !pickup && !destination) return null;
 
   return (
@@ -198,7 +205,9 @@ const TripReplay = ({ requestId }) => {
                 {measured.length > 1 && <b>{c.trip_number}: </b>}
                 GPS distance <b>{Number(c.distance_km).toFixed(1)} km</b> · car meter <b>{c.meter_km ?? '—'} km</b>
                 {c.gap_minutes ? ` · ${c.gap_minutes} min with no signal` : ''}
-                {c.meter_mismatch === true && '. These do not match: please check the meter photos.'}
+                {c.meter_mismatch === true && (c.meter_corrected
+                  ? '. These do not match, but the Transport Office has checked the meter.'
+                  : '. These do not match: please check the meter photos.')}
                 {c.meter_mismatch === false && '. They match.'}
               </p>
             ))}

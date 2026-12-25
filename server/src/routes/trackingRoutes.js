@@ -14,7 +14,7 @@ const {
     TRACKING, trackingWindow, pointsCountFrom, isTrackingOpen, giveWayToNextTrip, liveState, cleanPoint, tripClock, meterMismatch,
 } = require('../services/trackingService');
 const { isTripHead } = require('../utils/tripHelpers');
-const { requestsInTrips, loadTrip } = require('../services/tripService');
+const { requestsInTrips, loadTrip, meterCorrections } = require('../services/tripService');
 const { matrix } = require('../services/tripPlanner');
 const store = require('../services/trackingStore');
 const realtime = require('../realtime/socket');
@@ -224,11 +224,14 @@ const finishedRuns = async (requestId, isOffice) => {
     const runs = (legs || []).filter((l) => l.trip?.status === 'completed')
         .sort((a, b) => String(a.picked_up_at).localeCompare(String(b.picked_up_at)));
     if (!runs.length) return null;
-    const parts = await Promise.all(runs.map((l) => store.loadPoints(l.trip.id, {
-        by: 'trip_id',
-        from: isOffice ? l.trip.started_at : l.picked_up_at,
-        until: isOffice ? l.trip.ended_at : l.dropped_at,
-    })));
+    const [corrected, ...parts] = await Promise.all([
+        meterCorrections([...new Set(runs.map((l) => l.trip.id))]),
+        ...runs.map((l) => store.loadPoints(l.trip.id, {
+            by: 'trip_id',
+            from: isOffice ? l.trip.started_at : l.picked_up_at,
+            until: isOffice ? l.trip.ended_at : l.dropped_at,
+        })),
+    ]);
     const stopOf = (l, kind) => {
         const s = l?.stops?.find((x) => x.kind === kind);
         return s ? { address: s.address, lat: s.lat, lng: s.lng } : null;
@@ -243,6 +246,8 @@ const finishedRuns = async (requestId, isOffice) => {
             gap_minutes: t.gps_gap_minutes,
             meter_km: t.meter_km,
             meter_mismatch: meterMismatch(t.gps_distance_km, t.meter_km),
+            // Both readings looked at by the Admin, not just the opening one on the way
+            meter_corrected: corrected[t.id]?.from.closing_meter != null,
         })),
         points: parts.flat().sort((a, b) => a.recorded_at.localeCompare(b.recorded_at)),
         started_at: isOffice ? runs[0].trip.started_at : runs[0].picked_up_at,

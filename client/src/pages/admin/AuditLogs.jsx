@@ -8,7 +8,7 @@ import {
   FileText, Search, Filter, Download, RefreshCcw,
   CheckCircle2, XCircle, Clock, Truck,
   ChevronDown, ChevronRight, Activity, MapPin,
-  List, LayoutList, GitCommitHorizontal, Info, Timer, Printer
+  List, LayoutList, GitCommitHorizontal, Gauge, Info, Timer, Printer
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -45,6 +45,7 @@ const EVENT_CFG = {
   admin_rejected: { label: 'Admin Rejected', badge: 'bg-red-100 text-red-700', dot: 'bg-red-500', icon: XCircle },
   vehicle_assigned: { label: 'Vehicle Assigned', badge: 'bg-teal-100 text-teal-700', dot: 'bg-teal-500', icon: Truck },
   travel_completed: { label: 'Travel Completed', badge: 'bg-gray-200 text-gray-700', dot: 'bg-gray-400', icon: MapPin },
+  meter_corrected: { label: 'Meter Corrected', badge: 'bg-amber-100 text-amber-800', dot: 'bg-amber-500', icon: Gauge },
   admin_vehicle_assigned: { label: 'Vehicle Assigned', badge: 'bg-teal-100 text-teal-700', dot: 'bg-teal-500', icon: Truck },
   admin_travel_completed: { label: 'Travel Completed', badge: 'bg-gray-200 text-gray-700', dot: 'bg-gray-400', icon: MapPin },
 };
@@ -95,7 +96,7 @@ const AuditLogs = () => {
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [reqs, approvs, cars] = await Promise.all([
+      const [reqs, approvs, cars, meters] = await Promise.all([
         // SAFE: only join 'user' — its FK is confirmed to work.
         // driver:drivers(name) was crashing because column is 'full_name' and FK may not exist.
         // vehicle/driver info is already stored as flat cols: driver_name, vehicle_id, etc.
@@ -119,6 +120,11 @@ const AuditLogs = () => {
           .limit(500),
 
         supabase.from('vehicles').select('id, vehicle_number'),
+
+        supabase.from('audit_logs').select('id, metadata, created_at')
+          .eq('action', 'meter_corrected')
+          .order('created_at', { ascending: false })
+          .limit(500),
       ]);
 
       // Older assignments were recorded with the vehicle's internal id: show its number
@@ -129,9 +135,15 @@ const AuditLogs = () => {
       // Surface any real errors to console for debugging
       if (reqs.error)   console.error('[AuditLogs] transport_requests ERROR:', JSON.stringify(reqs.error));
       if (approvs.error) console.error('[AuditLogs] approvals ERROR:', JSON.stringify(approvs.error));
+      if (meters.error) {
+        console.error('[AuditLogs] audit_logs ERROR:', JSON.stringify(meters.error));
+        toast.error('Meter corrections could not be loaded');
+      }
 
       const requests  = reqs.data   || [];
       const approvals = approvs.data || [];
+      // One event for each request that rode in the corrected car
+      const corrections = (meters.data || []).flatMap(c => (c.metadata.request_ids || []).map(requestId => ({ ...c, requestId })));
 
       if (requests.length > 0) {
         // eslint-disable-next-line no-unused-vars
@@ -151,7 +163,7 @@ const AuditLogs = () => {
       const totalSubmissions = requests.length;
 
       setRawStats({
-        total: totalSubmissions + approvals.length,
+        total: totalSubmissions + approvals.length + corrections.length,
         submissions: totalSubmissions,
         approvals: totalApprovals,
         rejections: totalRejections,
@@ -188,6 +200,22 @@ const AuditLogs = () => {
           actor: a.approver?.full_name, actorRole: a.approver_role,
           detail: a.comment ? `Comment: "${readable(a.comment)}"` : 'Decision recorded',
           turnaround: timeSince(a.request?.submitted_at, a.approved_at),
+        });
+      });
+
+      // A corrected car meter, under each request that rode in that car
+      const requestById = Object.fromEntries(requests.map(r => [r.id, r]));
+      const reading = (m) => (m.closing_meter == null ? `opening ${m.opening_meter}` : `${m.opening_meter} → ${m.closing_meter}`);
+      corrections.forEach(({ id, metadata: m, created_at, requestId }) => {
+        const r = requestById[requestId];
+        evtList.push({
+          id: `meter-${id}-${requestId}`, type: 'meter_corrected',
+          timestamp: created_at,
+          requestId, requestNumber: r?.request_number || m.trip_number,
+          userName: r?.user?.full_name, userEmail: r?.user?.email,
+          userDept: r?.user?.department, destination: r?.place_of_visit,
+          actor: m.by, actorRole: 'admin',
+          detail: `Car meter of ${m.trip_number} changed from ${reading(m.from)} to ${reading(m.to)} km. Reason: "${m.reason}"`,
         });
       });
 

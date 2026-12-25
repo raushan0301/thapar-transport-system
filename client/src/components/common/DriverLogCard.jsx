@@ -3,13 +3,14 @@ import { ClipboardList, Fuel, Gauge, MessageSquare, Receipt } from 'lucide-react
 import { getDriverLog } from '../../utils/driverLog';
 import { fetchTripLog } from '../../services/tripService';
 import useAutoRefresh from '../../utils/useAutoRefresh';
+import { onTripChanged } from '../../utils/tripEvents';
 import TripBills, { hasTripBills } from './TripBills';
 
 const Item = ({ icon: Icon, label, children }) => (
   <div>
     <p className="text-sm text-gray-500 mb-1">{label}</p>
     <div className="flex items-center space-x-2">
-      <Icon className="w-4 h-4 text-gray-400" />
+      <Icon className="w-4 h-4 shrink-0 text-gray-400" />
       <p className="font-medium text-gray-900">{children}</p>
     </div>
   </div>
@@ -28,6 +29,7 @@ const DriverLogCard = ({ request }) => {
     fetchTripLog(request.id).then(setBills).catch(() => {}); // a failed refresh keeps what is shown
   }, [started, request?.id]);
   useEffect(() => { load(); }, [load, status]);
+  useEffect(() => onTripChanged(load), [load]); // the Admin corrected the meter
   useAutoRefresh(load, status === 'in_progress', 60000); // the driver may add bills on the way
 
   const log = getDriverLog(request);

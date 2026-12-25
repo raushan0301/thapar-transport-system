@@ -2,6 +2,8 @@ import React from 'react';
 import { AlertTriangle, Fuel, Receipt, Trash2, MessageSquare } from 'lucide-react';
 import { EXPENSE_LABELS } from '../../services/tripService';
 import { meterMismatch } from '../../utils/meterCheck';
+import { useAuth } from '../../context/AuthContext';
+import MeterCorrection, { CorrectedNote } from './MeterCorrection';
 
 // The driver's fuel, charges and meter photos, shown the same way to everyone: the driver
 // while the trip runs, and the requester, head, Registrar and Admin on the request.
@@ -70,28 +72,37 @@ const Bills = ({ expenses }) => (expenses?.length ? (
 const LEGS = { out: 'Outward', return: 'Return' };
 
 // One car trip: its photos and bills belong to the whole car
-const CarLog = ({ car }) => (
-  <div className="space-y-3">
-    <p className="text-sm font-bold text-gray-900">
-      {car.trip_number} <span className="font-normal text-gray-500">· {car.legs.map((l) => LEGS[l]).join(' and ')}</span>
-    </p>
-    <MeterPhotos of={car} />
-    <MeterWarning meterKm={car.meter_km} gpsKm={car.gps_distance_km} gapMinutes={car.gps_gap_minutes}>
-      {Number(car.meter_km) > Number(car.gps_distance_km) && ' The bill does not use the meter: it counts only the km with the passenger in the car.'}
-    </MeterWarning>
-    <Bills expenses={car.expenses} />
-    {car.shared_with > 0 && car.expenses.length > 0 && (
-      <p className="text-xs text-gray-500">
-        These bills are for the whole car, which also carried {car.shared_with} other {car.shared_with === 1 ? 'person' : 'people'}. This request counts only its own share of them.
+const CarLog = ({ car }) => {
+  const { profile } = useAuth();
+  // Once the Admin has gone over both readings, there is nothing left to warn about
+  const checked = car.correction?.from.closing_meter != null;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm font-bold text-gray-900">
+        {car.trip_number} <span className="font-normal text-gray-500">· {car.legs.map((l) => LEGS[l]).join(' and ')}</span>
       </p>
-    )}
-    {car.driver_remarks && (
-      <p className="text-sm text-gray-900 flex items-start gap-2 whitespace-pre-line">
-        <MessageSquare className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" />{car.driver_remarks}
-      </p>
-    )}
-  </div>
-);
+      <MeterPhotos of={car} />
+      {!checked && (
+        <MeterWarning meterKm={car.meter_km} gpsKm={car.gps_distance_km} gapMinutes={car.gps_gap_minutes}>
+          {Number(car.meter_km) > Number(car.gps_distance_km) && ' The bill does not use the meter: it counts only the km with the passenger in the car.'}
+        </MeterWarning>
+      )}
+      <CorrectedNote correction={car.correction} />
+      {profile?.role === 'admin' && car.opening_meter != null && <MeterCorrection car={car} />}
+      <Bills expenses={car.expenses} />
+      {car.shared_with > 0 && car.expenses.length > 0 && (
+        <p className="text-xs text-gray-500">
+          These bills are for the whole car, which also carried {car.shared_with} other {car.shared_with === 1 ? 'person' : 'people'}. This request counts only its own share of them.
+        </p>
+      )}
+      {car.driver_remarks && (
+        <p className="text-sm text-gray-900 flex items-start gap-2 whitespace-pre-line">
+          <MessageSquare className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" />{car.driver_remarks}
+        </p>
+      )}
+    </div>
+  );
+};
 
 // Whether the driver has recorded anything that TripBills can show
 export const hasTripBills = (request, log) => !!(request?.opening_meter_photo || request?.closing_meter_photo

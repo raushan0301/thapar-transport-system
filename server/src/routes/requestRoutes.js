@@ -50,7 +50,8 @@ router.get('/:requestId/expenses', async (req, res) => {
         if (error) throw error;
         if (!trip) return res.status(404).json({ success: false, message: 'Request not found' });
         const { role } = req.profile;
-        const staff = ['admin', 'registrar'].includes(role) || trip.driver?.user_id === req.user.id;
+        const office = ['admin', 'registrar'].includes(role);
+        const staff = office || trip.driver?.user_id === req.user.id;
         const allowed = staff || trip.user_id === req.user.id || isTripHead(req.profile, trip);
         if (!allowed) return res.status(403).json({ success: false, message: 'You cannot see this trip' });
 
@@ -63,8 +64,13 @@ router.get('/:requestId/expenses', async (req, res) => {
         return res.json({
             success: true,
             expenses: data,
-            // The driver's remarks on a shared car may be about the other passengers
-            car_trips: cars.map((c) => (staff || !c.shared_with ? c : { ...c, driver_remarks: null })),
+            car_trips: cars.map((c) => ({
+                ...c,
+                // The driver's remarks on a shared car may be about the other passengers
+                driver_remarks: staff || !c.shared_with ? c.driver_remarks : null,
+                // Everyone sees that a reading was corrected; who did it and why is for the office
+                correction: c.correction && (office ? c.correction : { at: c.correction.at, from: c.correction.from }),
+            })),
         });
     } catch (err) {
         return res.status(500).json({ success: false, message: err.message || 'Failed to load fuel and charges' });

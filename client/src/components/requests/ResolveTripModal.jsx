@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getDriverLog } from '../../utils/driverLog';
 import { fetchTripLog } from '../../services/tripService';
 import TripBills, { hasTripBills } from '../common/TripBills';
+import { onTripChanged } from '../../utils/tripEvents';
 
 /**
  * The Admin settles a trip whose requester reported a problem: checks the reading and
@@ -31,14 +32,24 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
     trip_type: request.trip_type || 'official',
   });
 
+  // The car trips this request rode on, with their meters
+  const loadLegs = () => supabase.from('trip_legs')
+    .select('leg, status, billed_km, trip:trips(trip_number, opening_meter, closing_meter, meter_km, loaded_km)')
+    .eq('request_id', request.id).neq('status', 'cancelled');
+
+  // After a meter correction made here: the new readings, leaving the form as it is
+  useEffect(() => onTripChanged(() => {
+    fetchTripLog(request.id).then(setBills).catch(() => {});
+    loadLegs().then(({ data }) => { if (data?.length) setSharedLegs(data); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [request.id]);
+
   useEffect(() => {
     let alive = true;
     const load = async () => {
       const [settings, legs, files] = await Promise.all([
         request.rate_per_km ? null : supabase.from('rate_settings').select('per_km_rate').limit(1).maybeSingle(),
-        supabase.from('trip_legs')
-          .select('leg, status, billed_km, trip:trips(trip_number, opening_meter, closing_meter, meter_km, loaded_km)')
-          .eq('request_id', request.id).neq('status', 'cancelled'),
+        loadLegs(),
         supabase.from('attachments').select('*').eq('request_id', request.id),
       ]);
       if (!alive) return;

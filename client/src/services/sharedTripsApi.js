@@ -11,6 +11,10 @@ export const createSharedTrip = ({ legs, order, vehicleId, driverId, tripTypes }
   send('POST', '/trips', { legs, order, vehicle_id: vehicleId, driver_id: driverId, trip_types: tripTypes });
 export const removeTripLeg = (tripId, legId, reason) => send('POST', `/trips/${tripId}/remove-leg`, { leg_id: legId, reason });
 export const cancelSharedTrip = (tripId, reason) => send('POST', `/trips/${tripId}/cancel`, { reason });
+// Fixes a wrong meter reading of a running or finished trip (Admin only)
+export const correctTripMeter = (tripId, { openingMeter, closingMeter, reason }) =>
+  send('POST', `/trips/${tripId}/correct-meter`, { opening_meter: openingMeter, closing_meter: closingMeter, reason })
+    .then((d) => { tripChanged(); return d; });
 export const addRequestToTrip = (tripId, requestId, tripType) => send('POST', `/trips/${tripId}/add-request`, { request_id: requestId, trip_type: tripType });
 export const fetchSharedTrip = (tripId) => send('GET', `/trips/${tripId}`).then((d) => d.trip);
 

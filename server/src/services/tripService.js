@@ -172,6 +172,27 @@ const closeFinishedRequests = async (requestIds) => {
     return closed;
 };
 
+const METER_CORRECTED = 'meter_corrected'; // audit action of an Admin's meter correction
+
+/**
+ * Trips whose meter reading the Admin has corrected: trip id -> { at, by, reason } of the
+ * latest correction, with the reading the driver entered in `from`.
+ */
+const meterCorrections = async (tripIds) => {
+    if (!tripIds.length) return {};
+    const { data, error } = await supabaseAdmin.from('audit_logs').select('entity_id, metadata, created_at')
+        .eq('action', METER_CORRECTED).in('entity_id', tripIds).order('created_at', { ascending: true });
+    if (error) throw error;
+    const byTrip = {};
+    (data || []).forEach(({ entity_id: id, metadata: m, created_at: at }) => {
+        // An opening reading corrected on the way has no closing reading yet: take the driver's later one
+        const first = byTrip[id]?.from;
+        const from = first ? { opening_meter: first.opening_meter, closing_meter: first.closing_meter ?? m.from.closing_meter } : m.from;
+        byTrip[id] = { at, by: m.by, reason: m.reason, from };
+    });
+    return byTrip;
+};
+
 /**
  * What the driver recorded on each car trip a request rode on: meter readings with their
  * photos, remarks, and fuel and charges with receipts. These belong to the car, not to one
@@ -181,7 +202,7 @@ const carLogsOf = async (requestId) => {
     const db = supabaseAdmin;
     const rode = ['planned', 'aboard', 'dropped'];
     const { data: legs, error } = await db.from('trip_legs')
-        .select('leg, trip_id, trip:trips(id, trip_number, status, opening_meter, closing_meter, opening_meter_photo, closing_meter_photo, meter_km, gps_distance_km, gps_gap_minutes, driver_remarks)')
+        .select('leg, trip_id, trip:trips(id, trip_number, status, opening_meter, closing_meter, opening_meter_photo, closing_meter_photo, meter_km, loaded_km, gps_distance_km, gps_gap_minutes, driver_remarks)')
         .eq('request_id', requestId).in('status', rode).order('leg', { ascending: true }); // outward, then return
     if (error) throw error;
     const cars = new Map();
@@ -191,9 +212,10 @@ const carLogsOf = async (requestId) => {
     if (!cars.size) return [];
 
     const ids = [...cars.keys()];
-    const [bills, others] = await Promise.all([
+    const [bills, others, corrected] = await Promise.all([
         db.from('trip_expenses').select('*').in('trip_id', ids).order('created_at', { ascending: true }),
         db.from('trip_legs').select('trip_id, request_id, persons').in('trip_id', ids).neq('request_id', requestId).in('status', rode),
+        meterCorrections(ids),
     ]);
     if (bills.error) throw bills.error;
     if (others.error) throw others.error;
@@ -207,7 +229,8 @@ const carLogsOf = async (requestId) => {
             legs: legs.filter((l) => l.trip_id === id).map((l) => l.leg),
             opening_meter: car.opening_meter, closing_meter: car.closing_meter,
             opening_meter_photo: car.opening_meter_photo, closing_meter_photo: car.closing_meter_photo,
-            meter_km: car.meter_km, gps_distance_km: car.gps_distance_km, gps_gap_minutes: car.gps_gap_minutes,
+            correction: corrected[id] || null,
+            meter_km: car.meter_km, loaded_km: car.loaded_km, gps_distance_km: car.gps_distance_km, gps_gap_minutes: car.gps_gap_minutes,
             driver_remarks: car.driver_remarks,
             shared_with: Object.values(people).reduce((n, p) => n + p, 0),
             expenses: bills.data.filter((e) => e.trip_id === id),
@@ -243,4 +266,5 @@ const freeIfIdle = async (vehicleId, driverId) => {
 
 module.exports = {
     ACTIVE_LEG, DONE_LEG, loadTrip, requestsInTrips, isInTrip, myDriver, oneLegPerRequest, splitTrip, closeFinishedRequests, carLogsOf, freeIfIdle,
+    METER_CORRECTED, meterCorrections,
 };
