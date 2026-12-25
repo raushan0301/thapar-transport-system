@@ -550,7 +550,8 @@ const JOIN_MAX_TRIPS = 8;
  * so the Admin does not send a second car: { 'request:out': [trip, …] }, the nearest in time
  * first. The new pickup may be anywhere along the way. `fits` says whether the request can
  * simply be added; if not, `problem` is what stands in the way: no seats, or the passenger
- * who would be picked up late, ride much longer or travel too far round.
+ * who would be picked up late, ride much longer or travel too far round. Except for seats,
+ * the Admin may add it all the same (`can_add`).
  */
 const SAME_WAY_RATIO = 0.1; // extra km up to a tenth of someone's own trip still is the same way
 const problemOf = (plan, nameOf) => {
@@ -570,28 +571,34 @@ const sameRouteTrips = async (open, planned) => {
     const compare = async (leg, trip, gap) => {
         const { legs, requests, journeys } = await journeysOf(trip.id);
         if (!journeys.length || journeys.length !== legs.length) return null;
-        // The times left out: only whether they go the same way
-        const route = await planner.planTrip([...journeys, leg].map((l) => ({ ...l, at: null })));
+        // Do they go the same way? The shortest drive for all of them, whatever the times
+        const all = [...journeys, leg];
+        const route = await planner.planTrip(all.map((l) => ({ ...l, at: null })), { shortest: true });
         if (route.total_km >= alone(route) || route.legs.some((l) => l.extra_km > Math.max(l.allowed_extra_km, SAME_WAY_RATIO * l.solo_km))) return null;
 
         const seats = (Number(trip.vehicle?.capacity) || 1) - 1;
         const fit = await tryJoin(trip, journeys, [leg], trip.vehicle?.capacity);
         if (!fit.plan) return null;
-        const together = fit.ok && fit.plan.total_km < alone(fit.plan); // not one after the other
-        const nameOf = (key) => { const j = [...journeys, leg].find((x) => x.key === key); return `${j.requester || 'The passenger'} (${j.request_number})`; };
-        const problem = together ? null : fit.reason === NO_SEAT ? { kind: 'seats' } : problemOf(fit.plan, nameOf);
+        const together = fit.plan.total_km < alone(fit.plan); // not one after the other
+        const fits = fit.ok && together;
+        // What that shared drive means for everyone at their own times
+        const shared = await planner.planTrip(all, { fixedOrder: route.stops.map(({ key, kind }) => ({ key, kind })) });
+        const nameOf = (key) => { const j = all.find((x) => x.key === key); return `${j.requester || 'The passenger'} (${j.request_number})`; };
+        const problem = fits ? null : peakSeats(shared) > seats ? { kind: 'seats' } : problemOf(shared, nameOf);
         // Near in time: by its start, or by when it passes this pickup
         if (problem && Math.abs(gap) > JOIN_SEARCH_MIN && !(problem.minutes <= JOIN_SEARCH_MIN)) return null;
         const going = journeys.filter((j) => j.leg === 'out');
         const people = going.length ? going : journeys;
-        const pickup = together ? fit.plan.stops.find((s) => s.key === leg.key && s.kind === 'pickup') : null;
+        const canAdd = fits || (problem.kind !== 'seats' && fit.reason !== NO_SEAT && !fit.ok && together);
+        const pickup = canAdd ? fit.plan.stops.find((s) => s.key === leg.key && s.kind === 'pickup') : null;
         return {
             trip_id: trip.id, trip_number: trip.trip_number, trip_date: trip.trip_date, start_time: trip.start_time.slice(0, 5),
             gap_minutes: gap,
             vehicle: trip.vehicle && { vehicle_number: trip.vehicle.vehicle_number, vehicle_type: trip.vehicle.vehicle_type },
             driver: trip.driver?.full_name || null,
             seats, seats_taken: people.reduce((sum, j) => sum + j.persons, 0),
-            fits: together,
+            fits,
+            can_add: canAdd,
             problem,
             pickup_at: pickup?.planned_at || null,
             keys: journeys.map((j) => j.key),
@@ -725,7 +732,8 @@ router.post('/:id/add-request', handle(async (req, res) => {
     if (journeys.length !== onTrip.length) return fail(res, 409, `${trip.trip_number}: a passenger has no map pins, so it cannot be re-planned`);
     const { data: vehicle } = await db.from('vehicles').select('id, vehicle_number, capacity').eq('id', trip.vehicle_id).maybeSingle();
     const fit = await tryJoin(trip, journeys, picked, vehicle?.capacity);
-    if (!fit.ok) {
+    // `anyway`: the Admin has seen who waits or travels longer. Without seats it cannot be done
+    if (!fit.ok && !(req.body?.anyway === true && fit.plan && fit.reason !== NO_SEAT)) {
         // Only someone who asked for this car is told that they did not get it
         if (request.join_trip_id) {
             await db.from('transport_requests').update({ join_trip_id: null }).eq('id', requestId);

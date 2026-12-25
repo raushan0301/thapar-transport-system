@@ -240,11 +240,25 @@ const brokenRules = (e, late, held) => e.rides.filter((r) => !r.ok).length
     + late.filter((x) => x > RULES.TIME_WINDOW_MIN).length
     + held.filter((x) => x > RULES.TIME_WINDOW_MIN).length;
 
+// How badly a plan breaks them, in minutes: 0 when it breaks none. Counting broken rules is
+// not enough: driving 3 km too far round would weigh the same as someone waiting 6 hours
+const troubleOf = (e, late, held) => {
+    const beyond = (minutes) => minutes.reduce((sum, x) => sum + Math.max(0, x - RULES.TIME_WINDOW_MIN), 0);
+    const round = e.rides.reduce((sum, r) => sum + (r.ok ? 0 : (r.extra - r.allowed) / RULES.FALLBACK_KMH * 60), 0);
+    return beyond(late) + beyond(held) + round;
+};
+
+// Nobody goes back before they have arrived
+const inSequence = (order, legs) => legs.every((back, b) => back.leg !== 'return'
+    || legs.every((out, o) => out.leg !== 'out' || out.request_id !== back.request_id || order.indexOf(2 * o + 1) < order.indexOf(2 * b)));
+
 /**
  * Plans one trip for the given legs. With `fixedOrder` (list of {key, kind}) that order is
- * used; otherwise the shortest order that keeps everyone within their extra-travel limit.
+ * used; otherwise the shortest order that keeps everyone within their limits, or if there is
+ * none, the one that is least trouble. With `shortest` only the distance counts, whatever
+ * it means for the passengers: to see whether they go the same way.
  */
-const planTrip = async (legs, { fixedOrder = null } = {}) => {
+const planTrip = async (legs, { fixedOrder = null, shortest = false } = {}) => {
     if (!legs.length) throw new Error('No passengers to plan');
     const m = await matrix(pointsOf(legs));
     let order;
@@ -261,13 +275,13 @@ const planTrip = async (legs, { fixedOrder = null } = {}) => {
             if (order.indexOf(2 * li) > order.indexOf(2 * li + 1)) throw new Error(`${l.request_number}: the pickup must come before the drop`);
         });
     } else if (legs.length <= RULES.MAX_LEGS_EXACT) {
-        // Shortest order that breaks no rule; if none, the one breaking fewest
         let best = null;
         for (const o of allOrders(legs.length)) {
+            if (shortest && !inSequence(o, legs)) continue;
             const e = evaluate(o, legs, m);
-            const broken = brokenRules(e, lateMinutes(o, legs, m), heldMinutes(o, legs, m));
-            if (!best || broken < best.broken || (broken === best.broken && e.total < best.total - 1e-9)) {
-                best = { o, broken, total: e.total };
+            const trouble = shortest ? 0 : troubleOf(e, lateMinutes(o, legs, m), heldMinutes(o, legs, m));
+            if (!best || trouble < best.trouble - 1e-9 || (trouble <= best.trouble + 1e-9 && e.total < best.total - 1e-9)) {
+                best = { o, trouble, total: e.total };
             }
         }
         order = best.o;

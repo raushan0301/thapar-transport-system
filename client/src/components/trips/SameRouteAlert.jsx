@@ -32,7 +32,7 @@ const SameRouteAlert = ({ trips, request, hasReturn, tripType, onAdded, onReplan
   const add = async (t) => {
     setBusy(t.trip_id);
     try {
-      const res = await addRequestToTrip(t.trip_id, request.request_id, tripType);
+      const res = await addRequestToTrip(t.trip_id, request.request_id, tripType, !t.fits);
       toast.success(res.moved ? `${res.message}. ${count(res.moved, 'other passenger')} told the new pickup time.` : res.message);
       onAdded();
     } catch (err) {
@@ -73,13 +73,15 @@ const SameRouteAlert = ({ trips, request, hasReturn, tripType, onAdded, onReplan
             {t.fits ? (
               <p className="text-green-800 font-medium">{count(request.persons, 'person')} can join it: pickup around {IST_TIME(t.pickup_at)}. No second car is needed.</p>
             ) : (
-              <p className="text-red-800 font-medium">{why(t.problem, request.persons)}</p>
+              <p className="text-red-800 font-medium">
+                {why(t.problem, request.persons)}{t.can_add ? ` ${request.request_number} would be picked up around ${IST_TIME(t.pickup_at)}. Add it only if they agree.` : ''}
+              </p>
             )}
             {refused.length > 0 && <p className="text-amber-800">{refused.join(', ')} did not agree to share the vehicle.</p>}
-            {t.fits && hasReturn && <p className="text-gray-600">Only the outward journey joins this trip. The return is arranged after that, on this page.</p>}
+            {t.can_add && hasReturn && <p className="text-gray-600">Only the outward journey joins this trip. The return is arranged after that, on this page.</p>}
             <div className="flex flex-wrap gap-2">
-              {t.fits && <Button variant="primary" size="sm" loading={busy === t.trip_id} disabled={!!busy} onClick={() => add(t)}>Add to {t.trip_number}</Button>}
-              <Button variant={t.fits ? 'secondary' : 'primary'} size="sm" disabled={!!busy} onClick={() => replan(t)}>Cancel it and plan both together</Button>
+              {t.can_add && <Button variant="primary" size="sm" loading={busy === t.trip_id} disabled={!!busy} onClick={() => add(t)}>Add to {t.trip_number}{t.fits ? '' : ' anyway'}</Button>}
+              <Button variant={t.can_add ? 'secondary' : 'primary'} size="sm" disabled={!!busy} onClick={() => replan(t)}>Cancel it and plan both together</Button>
             </div>
           </div>
         );

@@ -15,7 +15,9 @@ export const cancelSharedTrip = (tripId, reason) => send('POST', `/trips/${tripI
 export const correctTripMeter = (tripId, { openingMeter, closingMeter, reason }) =>
   send('POST', `/trips/${tripId}/correct-meter`, { opening_meter: openingMeter, closing_meter: closingMeter, reason })
     .then((d) => { tripChanged(); return d; });
-export const addRequestToTrip = (tripId, requestId, tripType) => send('POST', `/trips/${tripId}/add-request`, { request_id: requestId, trip_type: tripType });
+// anyway: also when someone would wait or travel longer than the limits allow
+export const addRequestToTrip = (tripId, requestId, tripType, anyway = false) =>
+  send('POST', `/trips/${tripId}/add-request`, { request_id: requestId, trip_type: tripType, anyway });
 export const fetchSharedTrip = (tripId) => send('GET', `/trips/${tripId}`).then((d) => d.trip);
 
 // ── Driver ─────────────────────────────────────────────────────────────────
