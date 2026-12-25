@@ -11,6 +11,7 @@ const requestRoutes = require('./requestRoutes');
 const trackingRoutes = require('./trackingRoutes');
 const mapsRoutes = require('./mapsRoutes');
 const tripRoutes = require('./tripRoutes');
+const publicRoutes = require('./publicRoutes');
 
 // Health check
 router.get('/health', (req, res) => {
@@ -24,6 +25,7 @@ router.get('/health', (req, res) => {
 const { verifyToken } = require('../middleware/auth');
 
 // Mount routes
+router.use('/public', publicRoutes); // no sign-in: home page totals only
 router.use('/export', verifyToken, exportRoutes);
 router.use('/upload', verifyToken, uploadRoutes);
 router.use('/analytics', verifyToken, analyticsRoutes);

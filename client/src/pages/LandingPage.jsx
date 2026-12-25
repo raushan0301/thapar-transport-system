@@ -1,35 +1,48 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  CheckCircle, Shield, Zap, Users, Menu, X,
-  FileText, Clock, Car, BarChart, Smartphone
+  CheckCircle, Shield, Users, Menu, X, MapPin,
+  FileText, Bell, Car, BarChart, KeyRound, Truck
 } from 'lucide-react';
+import { useHomeStats } from '../utils/useHomeStats';
+
+const FEATURES = [
+  { icon: FileText, title: 'Online Requests', description: 'Ask for a vehicle in a few minutes, with pickup and destination marked on the map' },
+  { icon: CheckCircle, title: 'Clear Approvals', description: 'Each request goes to the department head, then the Registrar, and you can see where it is' },
+  { icon: MapPin, title: 'Live Trip Tracking', description: 'See the car on the map, with its arrival time, once the driver is on the way' },
+  { icon: Car, title: 'Shared Cars', description: 'People going the same way at about the same time can ride in one car' },
+  { icon: KeyRound, title: 'Safe Trip Start', description: 'The trip starts only when you give the driver your OTP' },
+  { icon: Bell, title: 'Notifications', description: 'Be told when your request is approved, a vehicle is assigned and the trip is finished' },
+  { icon: BarChart, title: 'Records & Reports', description: 'Meter readings, fuel and charges are kept for every trip, with PDF and Excel export' },
+  { icon: Shield, title: 'Access by Role', description: 'Everyone sees only the requests and tools their role needs' },
+];
+
+const STEPS = [
+  { number: '1', title: 'Request', description: 'Fill in where, when and how many people are travelling' },
+  { number: '2', title: 'Approval', description: 'The department head and then the Registrar approve it' },
+  { number: '3', title: 'Vehicle', description: 'The transport office assigns a vehicle and driver' },
+  { number: '4', title: 'Trip', description: 'Give the driver your OTP, follow the car live, and confirm the trip at the end' },
+];
+
+const ROLES = [
+  { title: 'Faculty & Staff', description: 'Request a vehicle and follow it until the trip is done', icon: Users },
+  { title: 'Heads & Registrar', description: 'Review and approve requests in one place', icon: CheckCircle },
+  { title: 'Transport Office', description: 'Assign vehicles and drivers, and keep the records', icon: Car },
+  { title: 'Drivers', description: 'See assigned trips and share location from the Android app', icon: Truck, link: { to: '/driver-app', label: 'Get the driver app' } },
+];
+
+const STATS = [
+  { key: 'trips', label: 'Trips Completed' },
+  { key: 'km', label: 'Kilometres Travelled' },
+  { key: 'departments', label: 'Departments' },
+  { key: 'vehicles', label: 'Vehicles' },
+];
 
 const LandingPage = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  const features = [
-    { icon: FileText, title: 'Paperless Submission', description: 'Submit official travel requests in seconds through our unified digital portal' },
-    { icon: CheckCircle, title: 'Automated Workflows', description: 'Smart routing to Head, Admin, and Registrar with real-time tracking' },
-    { icon: Car, title: 'Optimized Allocation', description: 'Instant vehicle assignment based on capacity, priority, and availability' },
-    { icon: Clock, title: 'Live Status Updates', description: 'Get instant notifications and monitor your request status at every stage' },
-    { icon: Shield, title: 'Enterprise Security', description: 'Role-based access control with secure data handling for the entire institute' },
-    { icon: Smartphone, title: 'Anywhere Access', description: 'Manage transport needs seamlessly from your desktop, tablet, or smartphone' },
-    { icon: BarChart, title: 'Advanced Reporting', description: 'Export detailed audit logs and usage analytics for department tracking' },
-    { icon: Zap, title: 'Rapid Execution', description: 'Eliminate manual delays with streamlined digital approval processes' },
-  ];
-
-  const steps = [
-    { number: '01', title: 'Digital Request', description: 'Enter your travel details into our secure institutional portal' },
-    { number: '02', title: 'Smart Approval', description: 'Automated verification through Department Head and Registrar' },
-    { number: '03', title: 'Fleet Assignment', description: 'Transport Admin allocates the most suitable vehicle for your trip' },
-    { number: '04', title: 'Secure Transit', description: 'Complete your journey with a full digital audit trail' },
-  ];
-
-  const roles = [
-    { title: 'Faculty & Staff', description: 'Submit official travel requests and track approvals in a single dashboard', icon: Users },
-    { title: 'Administrators', description: 'Manage the entire vehicle fleet, assignments, and institute-wide reporting', icon: Users },
-  ];
+  const stats = useHomeStats();
+  const shownStats = STATS.filter(({ key }) => stats?.[key] > 0);
+  const closeMenu = () => setMobileMenuOpen(false);
 
   return (
     <div className="min-h-screen bg-white">
@@ -70,6 +83,7 @@ const LandingPage = () => {
             {/* Mobile Menu Button */}
             <button
               className="md:hidden p-2"
+              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             >
               {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -81,13 +95,13 @@ const LandingPage = () => {
         {mobileMenuOpen && (
           <div className="md:hidden bg-white border-t">
             <div className="px-4 py-4 space-y-3">
-              <a href="#features" className="block text-gray-700 hover:text-blue-600 font-medium py-2">
+              <a href="#features" onClick={closeMenu} className="block text-gray-700 hover:text-blue-600 font-medium py-2">
                 Features
               </a>
-              <a href="#how-it-works" className="block text-gray-700 hover:text-blue-600 font-medium py-2">
+              <a href="#how-it-works" onClick={closeMenu} className="block text-gray-700 hover:text-blue-600 font-medium py-2">
                 How It Works
               </a>
-              <a href="#contact" className="block text-gray-700 hover:text-blue-600 font-medium py-2">
+              <a href="#contact" onClick={closeMenu} className="block text-gray-700 hover:text-blue-600 font-medium py-2">
                 Contact
               </a>
               <Link to="/about" className="block text-gray-700 hover:text-blue-600 font-medium py-2">
@@ -111,12 +125,11 @@ const LandingPage = () => {
       <section className="py-20 px-4 sm:px-6 lg:px-8 bg-gray-50">
         <div className="max-w-4xl mx-auto text-center">
           <h1 className="text-5xl md:text-6xl font-bold text-gray-900 mb-6 leading-tight">
-            Digital Transport
-            <span className="block text-blue-600 mt-2">Logistics for Thapar</span>
+            Campus Transport,
+            <span className="block text-blue-600 mt-2">Made Simple for Thapar</span>
           </h1>
           <p className="text-xl text-gray-600 mb-8 leading-relaxed">
-            A unified enterprise platform to submit travel requests, track institutional vehicles, 
-            and automate multi-level approvals all in one secure place.
+            Request a vehicle, get it approved and follow your trip live on the map, all in one place.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link
@@ -136,15 +149,15 @@ const LandingPage = () => {
       </section>
 
       {/* Features Section */}
-      <section id="features" className="py-20 px-4 sm:px-6 lg:px-8">
+      <section id="features" className="scroll-mt-16 py-20 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold text-gray-900 mb-4">Why Choose Our System?</h2>
-            <p className="text-xl text-gray-600">Powerful features designed to make transport management effortless</p>
+            <h2 className="text-4xl font-bold text-gray-900 mb-4">What You Can Do</h2>
+            <p className="text-xl text-gray-600">From the request to the end of the trip</p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-            {features.map((feature, index) => (
+            {FEATURES.map((feature, index) => (
               <div
                 key={index}
                 className="bg-white p-6 rounded-xl border-2 border-gray-200 hover:border-blue-600 hover:shadow-lg transition-all duration-300"
@@ -159,15 +172,15 @@ const LandingPage = () => {
       </section>
 
       {/* How It Works Section */}
-      <section id="how-it-works" className="py-20 px-4 sm:px-6 lg:px-8 bg-gray-50">
+      <section id="how-it-works" className="scroll-mt-16 py-20 px-4 sm:px-6 lg:px-8 bg-gray-50">
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold text-gray-900 mb-4">Operations Workflow</h2>
-            <p className="text-xl text-gray-600">Efficiency in motion: A seamless 4-step digital journey from request to transit</p>
+            <h2 className="text-4xl font-bold text-gray-900 mb-4">How It Works</h2>
+            <p className="text-xl text-gray-600">Four steps from request to trip</p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-            {steps.map((step, index) => (
+            {STEPS.map((step, index) => (
               <div key={index} className="text-center">
                 <div className="inline-flex items-center justify-center w-16 h-16 bg-blue-600 rounded-full text-white text-2xl font-bold mb-4">
                   {step.number}
@@ -184,55 +197,48 @@ const LandingPage = () => {
       <section className="py-20 px-4 sm:px-6 lg:px-8">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold text-gray-900 mb-4">Who Can Use This System?</h2>
-            <p className="text-xl text-gray-600">Designed for everyone in the Thapar community</p>
+            <h2 className="text-4xl font-bold text-gray-900 mb-4">Who Is It For?</h2>
+            <p className="text-xl text-gray-600">Each person gets the tools for their part</p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto">
-            {roles.map((role, index) => (
-              <div key={index} className="bg-white p-8 rounded-xl border-2 border-gray-200 hover:border-blue-600 hover:shadow-lg transition-all text-center">
-                <role.icon className="w-16 h-16 text-blue-600 mx-auto mb-4" strokeWidth={1.5} />
-                <h3 className="text-2xl font-bold text-gray-900 mb-2">{role.title}</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+            {ROLES.map((role, index) => (
+              <div key={index} className="bg-white p-6 rounded-xl border-2 border-gray-200 hover:border-blue-600 hover:shadow-lg transition-all text-center">
+                <role.icon className="w-12 h-12 text-blue-600 mx-auto mb-4" strokeWidth={1.5} />
+                <h3 className="text-xl font-bold text-gray-900 mb-2">{role.title}</h3>
                 <p className="text-gray-600">{role.description}</p>
+                {role.link && (
+                  <Link to={role.link.to} className="inline-block mt-1 font-semibold text-blue-600 hover:text-blue-700">{role.link.label}</Link>
+                )}
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* Stats Section */}
-      <section className="py-16 px-4 sm:px-6 lg:px-8 bg-blue-600">
-        <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-12">
-            <h2 className="text-4xl font-bold text-white mb-4">Trusted by Thapar Community</h2>
-          </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
-            <div>
-              <div className="text-5xl font-bold text-white mb-2">500+</div>
-              <div className="text-blue-100 text-lg">Active Users</div>
-            </div>
-            <div>
-              <div className="text-5xl font-bold text-white mb-2">1,000+</div>
-              <div className="text-blue-100 text-lg">Requests Processed</div>
-            </div>
-            <div>
-              <div className="text-5xl font-bold text-white mb-2">50+</div>
-              <div className="text-blue-100 text-lg">Vehicles Managed</div>
-            </div>
-            <div>
-              <div className="text-5xl font-bold text-white mb-2">99%</div>
-              <div className="text-blue-100 text-lg">System Uptime</div>
+      {/* Real totals from the server; nothing is shown until they are known */}
+      {shownStats.length > 0 && (
+        <section className="py-16 px-4 sm:px-6 lg:px-8 bg-blue-600">
+          <div className="max-w-6xl mx-auto">
+            <h2 className="text-4xl font-bold text-white mb-12 text-center">Transport in Numbers</h2>
+            <div className="flex flex-wrap justify-center gap-y-8 text-center">
+              {shownStats.map(({ key, label }) => (
+                <div key={key} className="w-1/2 md:w-1/4 px-2">
+                  <div className="text-4xl md:text-5xl font-bold text-white mb-2">{Number(stats[key]).toLocaleString('en-IN')}</div>
+                  <div className="text-blue-100 text-lg">{label}</div>
+                </div>
+              ))}
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* CTA Section */}
       <section className="py-20 px-4 sm:px-6 lg:px-8 bg-gray-50">
         <div className="max-w-4xl mx-auto text-center">
-          <h2 className="text-4xl font-bold text-gray-900 mb-4">Ready for Automation?</h2>
+          <h2 className="text-4xl font-bold text-gray-900 mb-4">Need a Vehicle?</h2>
           <p className="text-xl text-gray-600 mb-8">
-            Join the Thapar community in switching to a modern, paperless transport solution.
+            Log in to make a request, or create an account if you are new.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link
@@ -248,9 +254,6 @@ const LandingPage = () => {
               Create New Account
             </Link>
           </div>
-          <p className="text-gray-500 mt-6">
-            Don't have an account? Register now to get started
-          </p>
         </div>
       </section>
 
@@ -262,13 +265,13 @@ const LandingPage = () => {
             <div className="col-span-1 md:col-span-2">
               <img src="/images/ttms-logo.png" alt="TTMS Logo" style={{ height: '45px' }} className="mb-4 brightness-0 invert" />
               <p className="text-gray-400 mb-4">
-                Efficient transport management solution for Thapar Institute of Engineering & Technology.
+                Transport management for Thapar Institute of Engineering & Technology.
               </p>
             </div>
 
             {/* Quick Links */}
             <div>
-              <h4 className="text-lg font-bold mb-4">Quick Links</h4>
+              <h4 className="text-lg font-bold text-white mb-4">Quick Links</h4>
               <ul className="space-y-2">
                 <li><a href="#features" className="text-gray-400 hover:text-white transition-colors">Features</a></li>
                 <li><a href="#how-it-works" className="text-gray-400 hover:text-white transition-colors">How It Works</a></li>
@@ -281,17 +284,16 @@ const LandingPage = () => {
 
             {/* Contact */}
             <div>
-              <h4 className="text-lg font-bold mb-4">Contact</h4>
+              <h4 className="text-lg font-bold text-white mb-4">Contact</h4>
               <ul className="space-y-2 text-gray-400">
-                <li>📧 support@thapar.edu</li>
-                <li>📞 +91-XXXX-XXXXXX</li>
-                <li>📍 Thapar Institute, Patiala</li>
+                <li>Transport Office</li>
+                <li>Thapar Institute, Patiala</li>
               </ul>
             </div>
           </div>
 
           <div className="border-t border-gray-800 pt-8 text-center text-gray-400">
-            <p>© 2025 Thapar Institute of Engineering & Technology. All rights reserved.</p>
+            <p>© {new Date().getFullYear()} Thapar Institute of Engineering & Technology. All rights reserved.</p>
           </div>
         </div>
       </footer>
