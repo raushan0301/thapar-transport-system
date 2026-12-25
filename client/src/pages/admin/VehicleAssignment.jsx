@@ -15,6 +15,7 @@ import SharedTripsPanel from '../../components/trips/SharedTripsPanel';
 import TripTypeSelect from '../../components/requests/TripTypeSelect';
 import DriverSelect from '../../components/trips/DriverSelect';
 import TripPlanModal from '../../components/trips/TripPlanModal';
+import ReturnChoiceModal from '../../components/trips/ReturnChoiceModal';
 import { fetchOpenJourneys } from '../../services/sharedTripsApi';
 
 const VehicleAssignment = () => {
@@ -36,6 +37,7 @@ const VehicleAssignment = () => {
   const [rejecting, setRejecting] = useState(false);
   const [openData, setOpenData] = useState(null);
   const [planKeys, setPlanKeys] = useState(null);
+  const [returnChoice, setReturnChoice] = useState(null); // { outward, back, advice } while asking
   const [loaded, setLoaded] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const wantedId = searchParams.get('request');
@@ -174,7 +176,19 @@ const VehicleAssignment = () => {
     setShowModal(true);
   };
 
-  // "Assign Vehicle" on a request page lands here with ?request=<id>: open that request's form
+  // "Plan trip" on a request with a return: ask first whether the car waits for the return
+  const handlePlanClick = (request) => {
+    if (!openData) {
+      toast.error('The journeys are not loaded yet. Try again in a moment, or refresh the page.');
+      return;
+    }
+    const outward = openData.open.find((l) => l.key === `${request.id}:out`);
+    const back = openData.open.find((l) => l.key === `${request.id}:return`);
+    if (outward && back) setReturnChoice({ outward, back, advice: openData.wait_advice?.[request.id] });
+    else setPlanKeys([`${request.id}:out`]);
+  };
+
+  // "Assign Vehicle" or "Plan Trip" on a request page lands here with ?request=<id>: open that request's form
   useEffect(() => {
     if (!wantedId || !loaded) return;
     const request = requests.find((req) => req.id === wantedId);
@@ -182,7 +196,7 @@ const VehicleAssignment = () => {
     if (isReturn && !openData) return; // the trip planner needs the open journeys first
     setSearchParams({}, { replace: true }); // once only, so a refresh doesn't open it again
     if (!request) toast.error('This request is no longer waiting for a vehicle');
-    else if (isReturn) setPlanKeys([`${request.id}:out`]);
+    else if (isReturn) handlePlanClick(request);
     else handleAssignClick(request);
   }, [wantedId, loaded, requests, openData]);
 
@@ -378,7 +392,7 @@ const VehicleAssignment = () => {
                     <td className="px-4 py-4">
                       <div className="flex flex-wrap items-center gap-2 min-w-[9rem]">
                         {req.journey === 'return' ? (
-                          <Button variant="primary" size="sm" onClick={() => setPlanKeys([`${req.id}:out`])}>Plan trip</Button>
+                          <Button variant="primary" size="sm" onClick={() => handlePlanClick(req)}>Plan trip</Button>
                         ) : (
                           <>
                             <Button variant="primary" size="sm" onClick={() => handleAssignClick(req)}>Assign Vehicle</Button>
@@ -398,6 +412,14 @@ const VehicleAssignment = () => {
           </div>
         )}
       </DashboardLayout>
+
+      {returnChoice && (
+        <ReturnChoiceModal
+          {...returnChoice}
+          onClose={() => setReturnChoice(null)}
+          onChoose={(keys) => { setReturnChoice(null); setPlanKeys(keys); }}
+        />
+      )}
 
       {planKeys && (
         <TripPlanModal

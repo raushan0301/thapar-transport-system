@@ -11,7 +11,8 @@ import {
  * Vehicle Assignment, shared trips part:
  *   - "Wants to join a car": approved requests whose requester picked a planned car
  *   - "Can share": groups of journeys the planner thinks fit one car
- *   - "Returns to arrange": return journeys with no car yet, with wait / come back advice
+ *   - "Returns to arrange": returns with no car yet whose outward journey already has one
+ *     (until then, "Plan trip" on the request asks whether the car waits for the return)
  *   - "Planned trips": trips not finished yet, with their stops; split or cancel
  */
 const Section = ({ icon: Icon, title, hint, children }) => (
@@ -30,7 +31,7 @@ const SharedTripsPanel = ({ data, onPlan, onChanged }) => {
   const [joinTypes, setJoinTypes] = useState({}); // trip type by request id; official unless changed
   if (!data) return null;
   const byKey = Object.fromEntries(data.open.map((l) => [l.key, l]));
-  const returns = data.open.filter((l) => l.leg === 'return');
+  const returns = data.open.filter((l) => l.leg === 'return' && !byKey[`${l.request_id}:out`]);
   const joiners = data.open.filter((l) => l.join);
 
   const takeOff = async (trip, leg) => {
@@ -117,35 +118,17 @@ const SharedTripsPanel = ({ data, onPlan, onChanged }) => {
       )}
 
       {returns.length > 0 && (
-        <Section icon={ArrowLeftRight} title="Returns to arrange" hint="Return journeys with no car yet. Plan the outward journey first; a return can share with others too.">
+        <Section icon={ArrowLeftRight} title="Returns to arrange" hint="The outward journey already has a car; the return still needs one. It can share with others too.">
           <div className="divide-y divide-gray-100">
-            {returns.map((l) => {
-              const advice = data.wait_advice[l.request_id];
-              const outOpen = !!byKey[`${l.request_id}:out`];
-              return (
-                <div key={l.key} className="py-3 flex flex-wrap items-center gap-3 text-sm">
-                  <span className="font-semibold text-blue-700">{l.request_number}</span>
-                  <span className="text-gray-800">{l.requester}</span>
-                  <span className="text-gray-600 flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{IST_DATE_TIME(l.at)}</span>
-                  <span className="text-gray-500 truncate max-w-xs">from {l.from?.address?.split(',')[0]}</span>
-                  {advice && (
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${advice.overnight ? 'bg-purple-100 text-purple-800' : advice.wait ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-700'}`}>
-                      {advice.overnight ? `Overnight return (${advice.reason})` : `Suggest: ${advice.wait ? 'car waits' : 'come back later'} (${advice.reason})`}
-                    </span>
-                  )}
-                  <div className="ml-auto flex gap-2">
-                    {outOpen ? (
-                      <>
-                        <Button variant="primary" size="sm" onClick={() => onPlan([`${l.request_id}:out`, l.key])}>Outward + wait</Button>
-                        <Button variant="outline" size="sm" onClick={() => onPlan([`${l.request_id}:out`])}>Outward only</Button>
-                      </>
-                    ) : (
-                      <Button variant="primary" size="sm" onClick={() => onPlan([l.key])}>Plan return</Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+            {returns.map((l) => (
+              <div key={l.key} className="py-3 flex flex-wrap items-center gap-3 text-sm">
+                <span className="font-semibold text-blue-700">{l.request_number}</span>
+                <span className="text-gray-800">{l.requester}</span>
+                <span className="text-gray-600 flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{IST_DATE_TIME(l.at)}</span>
+                <span className="text-gray-500 truncate max-w-xs">from {l.from?.address?.split(',')[0]}</span>
+                <Button variant="primary" size="sm" className="ml-auto" onClick={() => onPlan([l.key])}>Plan return</Button>
+              </div>
+            ))}
           </div>
         </Section>
       )}
