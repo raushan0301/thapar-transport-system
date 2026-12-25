@@ -214,6 +214,7 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
     && shared.my_stops?.some((s) => s.leg === 'out' && s.kind === 'drop' && s.done_at);
   const heading = state === 'waiting'
     ? `Live tracking starts at ${trip.opens_at ? new Date(trip.opens_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'trip time'}`
+    : state === 'expired' ? 'The driver did not start this trip'
     : arrived ? 'Journey finished' : carWaits ? 'The car is waiting for your return' : started ? 'Heading to destination' : 'Driver heading to pickup';
   const sharedLine = shared && `${shared.trip_number} · ${shared.vehicle?.vehicle_number || ''} · ${shared.driver?.full_name || ''}${shared.others ? ` · shared with ${shared.others} other${shared.others === 1 ? '' : 's'}` : ''}`;
   // From the car to its next point: by road, or a rough estimate if the road service is down
@@ -313,7 +314,7 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
         </>)}
         <div className="p-3">
           <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center justify-center gap-1"><Clock className="w-3 h-3" /> Last update</p>
-          <p className={`text-lg font-black ${state === 'signal_lost' ? 'text-red-600' : 'text-gray-900'}`}>{last ? timeAgo(last.recorded_at) : 'No GPS yet'}</p>
+          <p className={`text-lg font-black ${state === 'signal_lost' ? 'text-red-600' : 'text-gray-900'}`}>{last ? timeAgo(last.recorded_at) : state === 'expired' ? '—' : 'No GPS yet'}</p>
         </div>
       </div>
       {nowhereToMeasure && (

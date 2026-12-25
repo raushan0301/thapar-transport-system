@@ -11,7 +11,7 @@ const express = require('express');
 const router = express.Router();
 const { supabaseAdmin } = require('../config/database');
 const {
-    TRACKING, trackingWindow, pointsCountFrom, isTrackingOpen, liveState, cleanPoint, tripClock,
+    TRACKING, trackingWindow, pointsCountFrom, isTrackingOpen, giveWayToNextTrip, liveState, cleanPoint, tripClock,
 } = require('../services/trackingService');
 const { isTripHead } = require('../utils/tripHelpers');
 const { requestsInTrips, loadTrip } = require('../services/tripService');
@@ -162,7 +162,7 @@ router.get('/my-schedule', async (req, res) => {
             success: true,
             server_time: now.toISOString(),
             ...(req.phoneKey?.renew ? { phone_key: makePhoneKey(req.user.id) } : {}),
-            trips: [
+            trips: giveWayToNextTrip([
                 // Shared trips are tracked once for the whole car, under the trip id
                 ...(sharedTrips || []).map((t) => ({
                     trip_id: t.id,
@@ -181,7 +181,7 @@ router.get('/my-schedule', async (req, res) => {
                     destination: t.destination_lat != null ? { address: t.destination_address, lat: t.destination_lat, lng: t.destination_lng } : null,
                     ...windowInfo(t),
                 }))
-            ]
+            ], now)
                 // Trips whose time to start has passed are no longer tracked
                 .filter((t) => t.current_status === 'in_progress' || !t.start_by || new Date(t.start_by) >= now),
         });
@@ -283,7 +283,8 @@ const sendSharedTracking = async (req, res, request, { legId, tripId }) => {
             eta = { seconds: Math.round(mins * 60), estimated: m.estimated };
         } catch { eta = null; }
     }
-    const lastShown = since || isOffice || trip.status === 'in_progress' ? last : null;
+    // From when sharing starts, also before the driver taps Start Trip: the live updates show it then too
+    const lastShown = since || isOffice || ['planned', 'in_progress'].includes(trip.status) ? last : null;
 
     // A finished journey with an outward and a return run: the replay shows both runs
     // (not when the live map asks only for newer points)

@@ -9,7 +9,8 @@ const MINUTE = 60 * 1000;
 
 const TRACKING = {
     OPENS_BEFORE_MIN: 30,     // sharing starts 30 minutes before the trip time
-    START_GRACE_MIN: 120,     // ...and stops if the trip hasn't started 2 hours after it
+    START_GRACE_MIN: 12 * 60, // ...and stops if the trip still hasn't started 12 hours after it (trips can run hours late)
+    NEXT_TRIP_AFTER_MIN: 120, // a trip this late and not started gives way to the driver's next one
     NOT_SHARING_AFTER_MIN: 5, // window open this long with no point: "Not sharing"
     SIGNAL_LOST_AFTER_MIN: 2, // no point for this long while tracking: "Signal lost"
     GAP_MIN: 2,               // a pause between points longer than this counts as a gap
@@ -35,7 +36,7 @@ const tripTime = (trip) => {
 /**
  * When the trip may be tracked: from 30 minutes before its time.
  * A trip that has started is tracked until it is finished, however late it is.
- * A trip that hasn't started stops being tracked 2 hours after its time.
+ * A trip that hasn't started stops being tracked 12 hours after its time.
  */
 const trackingWindow = (trip) => {
     const at = tripTime(trip);
@@ -94,6 +95,20 @@ const liveState = (trip, lastPointAt, now = new Date()) => {
     if (now - sinceOpen > TRACKING.SIGNAL_LOST_AFTER_MIN * MINUTE) return 'signal_lost';
     return status === 'in_progress' ? 'on_trip' : 'on_the_way';
 };
+
+/**
+ * The driver's phone shares one trip at a time. A late trip that hasn't started keeps being
+ * shared, but once it is 2 hours late the driver's next trip takes over when its time comes.
+ * Takes and returns the trips of one driver, each with opens_at, start_by and tracking_open.
+ */
+const giveWayToNextTrip = (trips, now = new Date()) => trips.map((t) => {
+    if (t.current_status === 'in_progress' || !t.opens_at) return t;
+    const opens = new Date(t.opens_at).getTime();
+    const next = Math.min(...trips.map((o) => (o.opens_at ? new Date(o.opens_at).getTime() : 0)).filter((o) => o > opens));
+    const late = opens + (TRACKING.OPENS_BEFORE_MIN + TRACKING.NEXT_TRIP_AFTER_MIN) * MINUTE;
+    const until = Math.min(new Date(t.start_by).getTime(), Math.max(late, next));
+    return { ...t, start_by: new Date(until).toISOString(), tracking_open: t.tracking_open && now.getTime() <= until };
+});
 
 const num = (value) => (value === null || value === undefined || value === '' ? null : Number(value));
 
@@ -191,6 +206,7 @@ module.exports = {
     trackingWindow,
     pointsCountFrom,
     isTrackingOpen,
+    giveWayToNextTrip,
     liveState,
     cleanPoint,
     metresBetween,
