@@ -11,8 +11,9 @@ import ResolveTripModal from './ResolveTripModal';
  * On the Admin's dashboard: finished trips that are not closed yet. First those whose
  * requester reported a problem, which only the Admin can settle; then those still waiting
  * for the requester to confirm. Shows nothing when there are none.
+ * onSettled: called after one was completed here.
  */
-const TripsToSettle = () => {
+const TripsToSettle = ({ onSettled }) => {
   const [trips, setTrips] = useState(null);
   const [failed, setFailed] = useState(false);
   const [resolving, setResolving] = useState(null);
@@ -53,7 +54,7 @@ const TripsToSettle = () => {
   return (
     <>
       {problems.length > 0 && (
-        <section className="mb-6 bg-white rounded-2xl shadow-lg border-2 border-red-300 p-6">
+        <section id="problems" className="mb-6 bg-white rounded-2xl shadow-lg border-2 border-red-300 p-6 scroll-mt-24">
           <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
             <AlertTriangle className="w-6 h-6 text-red-600 shrink-0" />Problems reported on trips ({problems.length})
           </h2>
@@ -72,7 +73,7 @@ const TripsToSettle = () => {
         </section>
       )}
       {waiting.length > 0 && (
-        <section className="mb-8 bg-white rounded-2xl shadow-sm border border-amber-200 p-6">
+        <section id="waiting" className="mb-8 bg-white rounded-2xl shadow-sm border border-amber-200 p-6 scroll-mt-24">
           <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
             <Clock className="w-5 h-5 text-amber-600 shrink-0" />Waiting for the requester to confirm ({waiting.length})
           </h2>
@@ -84,7 +85,7 @@ const TripsToSettle = () => {
 
       {resolving && (
         <ResolveTripModal request={resolving} onClose={() => setResolving(null)}
-          onDone={() => { setResolving(null); load(); }} />
+          onDone={() => { setResolving(null); load(); onSettled?.(); }} />
       )}
     </>
   );

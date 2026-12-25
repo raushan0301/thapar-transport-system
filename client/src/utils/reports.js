@@ -146,7 +146,7 @@ const spent = (t, isFuel, field) => sum((t.expenses || []).filter((e) => (e.kind
 const billedKm = (t) => (rode(t).length ? Number(t.meter_km) || 0 : 0);
 // The rate it was billed at (set when a requester confirms), if any has confirmed
 const rateOf = (t) => rode(t).find((l) => l.request?.rate_per_km != null)?.request.rate_per_km ?? null;
-const billOf = (t) => (rateOf(t) == null ? null : round2(billedKm(t) * Number(rateOf(t))));
+export const billOf = (t) => (rateOf(t) == null ? null : round2(billedKm(t) * Number(rateOf(t))));
 
 export const TRIP_COLUMNS = [
   { label: 'Sr. No.', value: (t, i) => i + 1, type: 'number', print: 3 },

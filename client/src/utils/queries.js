@@ -23,10 +23,3 @@ export const filterValue = (value) => `"${String(value ?? '').replace(/["\\]/g, 
 
 /** Text to search for with ilike: escapes the wildcards % and _ that people type. */
 export const likePattern = (text) => `%${String(text).trim().replace(/[\\%_]/g, '\\$&')}%`;
-
-/** Today's date as YYYY-MM-DD in UTC, and the start of today and tomorrow. */
-export const utcDay = () => {
-  const today = new Date().toISOString().split('T')[0];
-  const tomorrow = new Date(Date.parse(today) + 86400000).toISOString().split('T')[0];
-  return { today, start: `${today}T00:00:00Z`, end: `${tomorrow}T00:00:00Z` };
-};

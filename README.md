@@ -59,6 +59,7 @@ flowchart LR
 - The GPS distance is compared with the car meter, and a mismatch is marked.
 
 **Records**
+- **Admin dashboard:** what needs action now, and the trips, km, bill, fuel and tolls of today or the last 30 days
 - **Export Data:** completed, approved, pending and all requests, and car trips, as an Excel file or a print, for any travel dates
 - **Audit Logs:** who did what and when, for every request and for the Admin's changes, with search and filters
 - Both load every record, however many there are.
