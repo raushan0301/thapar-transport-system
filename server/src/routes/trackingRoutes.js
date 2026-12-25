@@ -2,6 +2,7 @@
  * Live trip tracking API (all signed in):
  *   POST   /tracking/points          driver's phone uploads GPS points (batched)
  *   GET    /tracking/my-schedule     driver: upcoming trips and when to share location
+ *   POST   /tracking/phone-key       driver's app: its own key for the two calls above
  *   GET    /tracking/trips/:id       a trip's route, live state and GPS summary
  *   GET    /tracking/fleet           Admin: every active trip with its last position
  *   DELETE /tracking/history?before= Admin: delete GPS points older than a date
@@ -17,6 +18,7 @@ const { requestsInTrips, loadTrip } = require('../services/tripService');
 const { matrix } = require('../services/tripPlanner');
 const store = require('../services/trackingStore');
 const realtime = require('../realtime/socket');
+const { makePhoneKey } = require('../services/phoneKey');
 
 const fail = (res, status, message, extra = {}) => res.status(status).json({ success: false, message, ...extra });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -77,7 +79,7 @@ router.post('/points', async (req, res) => {
         const { request_id: requestId, trip_id: tripId, points } = req.body || {};
         if (!Array.isArray(points) || points.length === 0) return fail(res, 400, 'points required');
         if (points.length > TRACKING.MAX_BATCH) return fail(res, 413, `Send at most ${TRACKING.MAX_BATCH} points at a time`);
-        if (tripId !== undefined) return saveSharedPoints(req, res, tripId, points);
+        if (tripId !== undefined) return await saveSharedPoints(req, res, tripId, points); // awaited, so an error is caught below
         if (typeof requestId !== 'string' || !UUID.test(requestId)) return fail(res, 400, 'request_id required');
 
         const [driver, { data: trip }] = await Promise.all([
@@ -119,9 +121,25 @@ router.post('/points', async (req, res) => {
 });
 
 /**
+ * POST /tracking/phone-key
+ * The key the driver app uses to send locations from Android itself, when the page isn't
+ * running. Only given to a signed-in driver: a phone key can't be used to get another here.
+ */
+router.post('/phone-key', async (req, res) => {
+    try {
+        if (!await myDriverRecord(req.user.id)) return fail(res, 403, 'Only drivers share their location');
+        const phoneKey = makePhoneKey(req.user.id);
+        if (!phoneKey) return fail(res, 503, 'Not available on this server');
+        res.json({ success: true, phone_key: phoneKey });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+/**
  * GET /tracking/my-schedule
  * The driver's assigned and running trips, with when to share location.
- * The app uses this to set its alarms.
+ * The app uses this to set its alarms. A phone key close to its end is replaced here.
  */
 router.get('/my-schedule', async (req, res) => {
     try {
@@ -143,6 +161,7 @@ router.get('/my-schedule', async (req, res) => {
         res.json({
             success: true,
             server_time: now.toISOString(),
+            ...(req.phoneKey?.renew ? { phone_key: makePhoneKey(req.user.id) } : {}),
             trips: [
                 // Shared trips are tracked once for the whole car, under the trip id
                 ...(sharedTrips || []).map((t) => ({

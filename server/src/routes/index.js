@@ -23,6 +23,7 @@ router.get('/health', (req, res) => {
 });
 
 const { verifyToken } = require('../middleware/auth');
+const { phoneKeyAuth } = require('../middleware/phoneKeyAuth');
 
 // Mount routes
 router.use('/public', publicRoutes); // no sign-in: home page totals only
@@ -32,7 +33,7 @@ router.use('/analytics', verifyToken, analyticsRoutes);
 router.use('/users', userRoutes); // Protected internally via optionalAuth & roles
 router.use('/driver', verifyToken, driverRoutes);
 router.use('/requests', verifyToken, requestRoutes);
-router.use('/tracking', verifyToken, trackingRoutes);
+router.use('/tracking', phoneKeyAuth, verifyToken, trackingRoutes); // the driver app's phone key works here only
 router.use('/maps', verifyToken, mapsRoutes);
 router.use('/trips', verifyToken, tripRoutes);
 

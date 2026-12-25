@@ -1,9 +1,15 @@
 import React from 'react';
-import { CheckCircle2, MapPin, Bell, BatteryCharging, Rocket, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, MapPin, Navigation, Bell, BatteryCharging, Rocket, AlertTriangle } from 'lucide-react';
 import { TtmsDevice, needsAutostart, markAutostartDone } from '../../services/driverDevice';
 import { setupChanged } from '../../utils/useDeviceSetup';
 
 const STEPS = {
+  gps: {
+    icon: Navigation,
+    title: 'GPS',
+    help: () => 'Turn on "Location", then come back',
+    run: () => TtmsDevice.openLocationSettings(),
+  },
   location: {
     icon: MapPin,
     title: 'Location',
@@ -35,7 +41,9 @@ const STEPS = {
 /** One row per setup step, with a big "Turn on" button for the ones still off. */
 const SetupSteps = ({ status, missing, only }) => {
   if (!status) return null;
-  const keys = (only || Object.keys(STEPS)).filter((k) => k !== 'autostart' || needsAutostart(status));
+  const keys = (only || Object.keys(STEPS))
+    .filter((k) => k !== 'autostart' || needsAutostart(status))
+    .filter((k) => k !== 'gps' || status.locationEnabled !== undefined);
   const turnOn = async (key) => {
     try { await STEPS[key].run(status); } catch { /* the settings screen may not exist on this phone */ }
     setupChanged();

@@ -1,12 +1,14 @@
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { accessToken, renewAccess } from './session';
-import { sendPoints, pointsBody } from './trackingApi';
+import { accessToken, renewAccess, savedToken } from './session';
+import { sendPoints, pointsBody, fetchPhoneKey } from './trackingApi';
 
 /**
  * Where the driver's location comes from, and how points are uploaded:
- *  - in the TTMS Android app: background GPS with a permanent notification, uploads
- *    through native HTTP (Android slows down web requests from apps in the background)
+ *  - in the TTMS Android app from version 1.1: Android does all of it by itself
+ *    (shareFromPhone), also when the app is closed or the phone has restarted
+ *  - in version 1.0: background GPS with a permanent notification, uploads through native
+ *    HTTP (Android slows down web requests from apps in the background)
  *  - on the website: the browser's GPS, only while the page is open
  */
 
@@ -84,6 +86,58 @@ export const startWatching = ({ onPoint, onError }) => {
   return () => navigator.geolocation.clearWatch(id);
 };
 
+// ── The phone's own key ──────────────────────────────────────────────────────
+// A minute after the phone is locked Android freezes the page: positions still arrive, but
+// looking up or renewing the sign-in doesn't answer any more. Locations are sent with a key
+// of their own, which is ready at hand and lasts two weeks.
+const PHONE_KEY = 'ttms.phoneKey'; // { user, key, at }
+const KEY_EVERY_MS = 24 * 60 * 60 * 1000;
+
+const savedKey = () => {
+  try { return JSON.parse(localStorage.getItem(PHONE_KEY)) || {}; } catch { return {}; }
+};
+const forgetKey = () => localStorage.removeItem(PHONE_KEY);
+
+/** Gets the phone's key, a new one each day. Undefined if there is none (yet). */
+export const keepPhoneKey = async (userId) => {
+  if (!isNativeApp() || !userId) return undefined;
+  const had = savedKey();
+  const mine = had.user === userId ? had.key : undefined;
+  if (mine && Date.now() - had.at < KEY_EVERY_MS) return mine;
+  try {
+    const { key } = await fetchPhoneKey();
+    localStorage.setItem(PHONE_KEY, JSON.stringify({ user: userId, key, at: Date.now() }));
+    return key;
+  } catch { return mine; }
+};
+
+/**
+ * Hands the driver's trips to the phone, which then shares the location by itself.
+ * Returns false if this app version can't, or the phone has no key yet: the page shares then.
+ */
+export const shareFromPhone = async (userId, trips) => {
+  if (!isNativeApp() || !userId) return false;
+  try {
+    const { refused } = await TtmsDevice.sharingState(); // fails in version 1.0
+    if (refused) forgetKey();
+    const phoneKey = await keepPhoneKey(userId);
+    if (!phoneKey) return false;
+    await TtmsDevice.shareTrips({ user: userId, trips, phoneKey, apiBase });
+    return true;
+  } catch { return false; }
+};
+
+/** How the phone's own sharing is going, or null. */
+export const phoneSharingState = async () => {
+  try { return await TtmsDevice.sharingState(); } catch { return null; }
+};
+
+/** The driver signed out: the phone stops sharing and forgets their trips. */
+export const forgetPhoneSharing = async () => {
+  forgetKey();
+  try { await TtmsDevice.stopSharing(); } catch { /* version 1.0 */ }
+};
+
 /** Uploads points. Throws an error with response.status on failure, like the website's API calls. */
 export const uploadPoints = async (requestId, points) => {
   if (!isNativeApp()) return sendPoints(requestId, points);
@@ -94,17 +148,35 @@ export const uploadPoints = async (requestId, points) => {
     connectTimeout: 15000,
     readTimeout: 15000,
   });
-  const token = await accessToken();
-  let res = await post(token);
-  if (res.status === 401 && token) {
-    const renewed = await renewAccess(token);
-    if (renewed) res = await post(renewed);
+  const { key } = savedKey();
+  let res = key ? await post(key) : null;
+  if (res?.status === 401) { forgetKey(); res = null; }
+  if (!res) {
+    const token = savedToken() || await accessToken();
+    res = await post(token);
+    if (res.status === 401 && token) {
+      const renewed = await renewAccess(token);
+      if (renewed) res = await post(renewed);
+    }
   }
   if (res.status >= 400) {
     const error = new Error(res.data?.message || `Upload failed (${res.status})`);
     error.response = { status: res.status, data: res.data };
     throw error;
   }
+  return res.data;
+};
+
+/** The driver's trips, asked for by the phone itself: works while the page is frozen. */
+export const fetchScheduleFromPhone = async () => {
+  const token = savedKey().key || savedToken();
+  const res = await CapacitorHttp.get({
+    url: `${apiBase}/tracking/my-schedule`,
+    headers: { Authorization: `Bearer ${token || ''}` },
+    connectTimeout: 15000,
+    readTimeout: 15000,
+  });
+  if (res.status !== 200 || !res.data?.success) throw new Error(`No schedule (${res.status})`);
   return res.data;
 };
 
@@ -126,10 +198,11 @@ export const keepOneNotificationChannel = async () => {
 
 /**
  * In the app: a phone reminder at the moment each trip's location sharing starts
- * (30 minutes before). Tapping it opens the app, which starts sharing. Old reminders
- * for trips no longer upcoming are cancelled.
+ * (30 minutes before). `byItself`: the phone starts sharing without help; otherwise tapping
+ * the reminder opens the app, which starts it. Old reminders for trips no longer upcoming
+ * are cancelled.
  */
-export const scheduleTripReminders = async (trips) => {
+export const scheduleTripReminders = async (trips, byItself = false) => {
   if (!isNativeApp()) return;
   try {
     const perm = await LocalNotifications.checkPermissions();
@@ -142,20 +215,22 @@ export const scheduleTripReminders = async (trips) => {
       .filter((t) => t.current_status === 'vehicle_assigned' && t.opens_at && new Date(t.opens_at).getTime() > now + 15000)
       .map((t) => ({
         id: reminderId(t.request_id),
-        title: 'Trip in 30 minutes: share your location',
-        body: `${t.request_number} to ${t.place_of_visit}. Tap to open TTMS and start sharing your location.`,
+        title: byItself ? 'Trip in 30 minutes' : 'Trip in 30 minutes: share your location',
+        body: byItself
+          ? `${t.request_number} to ${t.place_of_visit}. Your location is now shared by itself.`
+          : `${t.request_number} to ${t.place_of_visit}. Tap to open TTMS and start sharing your location.`,
         channelId: CHANNEL_ID,
         schedule: { at: new Date(t.opens_at), allowWhileIdle: true },
-        extra: { request_id: t.request_id, channel: CHANNEL_ID },
+        extra: { request_id: t.request_id, channel: CHANNEL_ID, byItself },
       }));
     const { notifications: pending } = await LocalNotifications.getPending();
     const keep = new Set(wanted.map((n) => n.id));
     const stale = pending.filter((n) => n.extra?.request_id && !keep.has(n.id));
     if (stale.length) await LocalNotifications.cancel({ notifications: stale.map((n) => ({ id: n.id })) });
     const already = new Set(pending.map((n) => n.id));
-    // Reminders set by an earlier version used the other category: set those again
+    // Reminders set by an earlier version had another category or text: set those again
     const fresh = wanted.filter((n) => !already.has(n.id)
-      || pending.some((p) => p.id === n.id && p.extra?.channel !== CHANNEL_ID));
+      || pending.some((p) => p.id === n.id && (p.extra?.channel !== CHANNEL_ID || !!p.extra?.byItself !== byItself)));
     if (fresh.length) await LocalNotifications.schedule({ notifications: fresh });
   } catch { /* reminders are a backup: never block sharing */ }
 };
@@ -174,10 +249,11 @@ export const needsAutostart = (status) => AUTOSTART_BRANDS.some((b) => (status?.
 export const markAutostartDone = () => localStorage.setItem(AUTOSTART_KEY, 'yes');
 
 // Without these a trip can't be started: the requester couldn't see the car
-export const REQUIRED_SETUP = ['location', 'notifications'];
+export const REQUIRED_SETUP = ['gps', 'location', 'notifications'];
 
 /** The setup steps still to do on this phone, from `deviceStatus`. */
 export const missingSetup = (status) => (status ? [
+  status.locationEnabled === false && 'gps', // the phone's own Location switch (version 1.1 tells us)
   (status.location !== 'granted' || !status.backgroundLocation) && 'location',
   !status.notifications && 'notifications',
   !status.ignoringBatteryOptimizations && 'battery',

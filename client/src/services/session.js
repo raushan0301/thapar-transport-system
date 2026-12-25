@@ -25,6 +25,19 @@ export const savedUser = () => {
   }
 };
 
+/**
+ * The saved sign-in itself, read at once. For the driver app while the phone is locked: Android
+ * then freezes the page, and `accessToken` would not answer until the app is opened again.
+ */
+export const savedToken = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(supabase.auth.storageKey));
+    return (saved?.expires_at * 1000 > Date.now() + 30 * 1000 && saved.access_token) || null;
+  } catch {
+    return null;
+  }
+};
+
 /** A working sign-in to replace the one the server refused, or null. */
 export const renewAccess = async (refused) => {
   const current = await accessToken();

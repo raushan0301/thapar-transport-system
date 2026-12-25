@@ -263,6 +263,10 @@ export const AuthProvider = ({ children }) => {
   };
 
   const startSignOut = async () => {
+    // In the driver app the phone shares the location by itself: it must stop too
+    if (window.Capacitor?.isNativePlatform?.()) {
+      import('../services/driverDevice').then((d) => d.forgetPhoneSharing()).catch(() => {});
+    }
     try {
       const { error } = await endSignIn();
       if (error) throw error;
