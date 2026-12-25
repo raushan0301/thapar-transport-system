@@ -7,6 +7,7 @@ import {
   fetchTripTracking, roadRoute, STATE_INFO, formatEta, formatKm, timeAgo,
 } from '../../services/trackingApi';
 import { connectLive, releaseLive } from '../../services/liveSocket';
+import { tripChanged } from '../../utils/tripEvents';
 
 const ROUTE_REFRESH_MS = 60 * 1000;
 const ROUTE_REFRESH_METRES = 300;
@@ -59,6 +60,7 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
   const routeFor = useRef({ at: 0, from: null, to: null });
   const lastAt = useRef(null);
   const statusRef = useRef(null);
+  const stopsRef = useRef(null); // this passenger's stops done so far
   const stateRef = useRef(null);
   stateRef.current = state;
   // Kept in a ref so a new function from the page doesn't restart the live connection
@@ -74,6 +76,10 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
       setState(res.state);
       setShared(res.shared || null);
       sharedRef.current = res.shared || null;
+      // Picked up or dropped: the rest of the page shows it too
+      const stopsDone = res.shared ? (res.shared.my_stops || []).filter((s) => s.done_at).map((s) => s.id).join() : null;
+      if (stopsRef.current !== null && stopsDone !== null && stopsRef.current !== stopsDone) tripChanged();
+      stopsRef.current = stopsDone;
       // Before their own pickup a passenger sees only where the car is now
       if (res.shared && !res.points?.length) setPoints(res.last_point ? [res.last_point] : []);
       if (statusRef.current && statusRef.current !== res.trip.current_status) onStatusChangeRef.current?.();

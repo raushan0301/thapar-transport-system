@@ -21,6 +21,7 @@
  * Everyone on the trip:
  *   GET    /trips/:id                    the trip (a passenger sees only their own stops)
  *   POST   /trips/return-status          requester: "Ready" or "Running late" for a return
+ *   GET    /trips/return-status/:requestId    what the requester has told the driver so far
  */
 const express = require('express');
 const router = express.Router();
@@ -898,6 +899,41 @@ router.post('/:id/finish', upload.single('photo'), handle(async (req, res) => {
 // ─── Requester ──────────────────────────────────────────────────────────────
 
 const REPEAT_MIN = 10; // the same return message is not sent again within this time
+const RETURN_TAP = 'return_status';
+
+// Keeps each tap of Ready or Running late, for the requester's history. Saved against the
+// request only: a user id here would stop the Admin from deleting that user.
+const saveReturnTap = (requestId, tripId, status, minutes) => db.from('audit_logs').insert([{
+    action: RETURN_TAP, entity_type: 'transport_request', entity_id: requestId,
+    metadata: { status, minutes: status === 'late' ? minutes : null, trip_id: tripId },
+}]);
+
+// What the driver of this return has been told, newest first. The same message tapped
+// again in a row is one line with a count.
+const returnHistory = async (requestId, tripId) => {
+    const { data, error } = await db.from('audit_logs').select('metadata, created_at')
+        .eq('action', RETURN_TAP).eq('entity_id', requestId)
+        .order('created_at', { ascending: false }).limit(100);
+    if (error) throw error;
+    const lines = [];
+    (data || []).filter((t) => t.metadata?.trip_id === tripId).forEach(({ metadata: m, created_at: at }) => {
+        const newer = lines[lines.length - 1];
+        if (newer && newer.status === m.status && newer.minutes === m.minutes) newer.count += 1;
+        else lines.push({ status: m.status, minutes: m.minutes, count: 1, at });
+    });
+    return lines;
+};
+
+router.get('/return-status/:requestId', handle(async (req, res) => {
+    const { requestId } = req.params;
+    if (!UUID.test(requestId)) return fail(res, 404, 'Request not found');
+    const [{ data: request }, { data: leg }] = await Promise.all([
+        db.from('transport_requests').select('user_id').eq('id', requestId).maybeSingle(),
+        db.from('trip_legs').select('trip_id').eq('request_id', requestId).eq('leg', 'return').neq('status', 'cancelled').maybeSingle(),
+    ]);
+    if (!request || request.user_id !== req.user.id) return fail(res, 404, 'Request not found');
+    res.json({ success: true, history: leg ? await returnHistory(requestId, leg.trip_id) : [] });
+}));
 
 router.post('/return-status', handle(async (req, res) => {
     const { request_id: requestId, status } = req.body || {};
@@ -915,6 +951,16 @@ router.post('/return-status', handle(async (req, res) => {
     const text = status === 'ready'
         ? `${request.request_number} is ready for the return pickup.`
         : `${request.request_number} will be about ${minutes} minutes late for the return pickup.`;
+    // Saved before anything is sent; a problem here must not stop the driver being told
+    let history;
+    try {
+        const { error } = await saveReturnTap(requestId, leg.trip_id, status, minutes);
+        if (error) throw error;
+        history = await returnHistory(requestId, leg.trip_id);
+    } catch (err) {
+        logger.error('Saving a return message failed:', err.message || err);
+    }
+
     const rows = [];
     const driverUser = leg.trip.driver?.user_id;
     if (driverUser) {
@@ -926,7 +972,7 @@ router.post('/return-status', handle(async (req, res) => {
             .gte('created_at', new Date(Date.now() - REPEAT_MIN * 60000).toISOString())
             .order('created_at', { ascending: false }).limit(1).maybeSingle();
         if (last?.message === message) {
-            return res.json({ success: true, message: 'The driver has already been told', admin_alerted: false });
+            return res.json({ success: true, message: 'The driver has already been told', admin_alerted: false, history });
         }
         rows.push({ user_id: driverUser, title: status === 'ready' ? 'Passenger Ready' : 'Passenger Running Late', message, type: 'info' });
     }
@@ -942,7 +988,7 @@ router.post('/return-status', handle(async (req, res) => {
         }));
     }
     await notify(rows);
-    res.json({ success: true, message: status === 'ready' ? 'The driver has been told you are ready' : `The driver has been told you will be ${minutes} min late`, admin_alerted: alertAdmin });
+    res.json({ success: true, message: status === 'ready' ? 'The driver has been told you are ready' : `The driver has been told you will be ${minutes} min late`, admin_alerted: alertAdmin, history });
 }));
 
 // ─── Anyone on the trip ─────────────────────────────────────────────────────

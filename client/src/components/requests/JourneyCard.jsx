@@ -3,12 +3,14 @@ import { ArrowLeftRight, ArrowRight, Users, MapPin, Flag, CheckCircle2, Timer, L
 import toast from 'react-hot-toast';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
-import { sendReturnStatus, fetchSharedTrip, fetchJoinWish, IST_DATE_TIME, LEG_LABEL, LEG_STATUS, TRIP_STATUS } from '../../services/sharedTripsApi';
+import { onTripChanged } from '../../utils/tripEvents';
+import { sendReturnStatus, fetchReturnHistory, fetchSharedTrip, fetchJoinWish, IST_DATE_TIME, LEG_LABEL, LEG_STATUS, TRIP_STATUS } from '../../services/sharedTripsApi';
 
 /**
  * On a request page: the journey (one way or return, sharing), and once the Transport
  * Office has planned it, each journey's trip with this passenger's own pickup and drop.
- * Before a return pickup the requester can say "Ready" or "Running late".
+ * Before a return pickup the requester can say "Running late", and "Ready" once the
+ * outward journey is done. Everything they told the driver is listed under it.
  * After a trip, a short note on how the km were shared (no other names).
  * If the requester asked to join a car already going, where that stands.
  */
@@ -41,30 +43,37 @@ const JourneyCard = ({ request, userId }) => {
   const [late, setLate] = useState('');
   const [busy, setBusy] = useState(null);
   const [wish, setWish] = useState(null);
+  const [told, setTold] = useState([]); // what the driver has been told about the return
+
+  const mine = request.user_id === userId;
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from('trip_legs')
+    const { data, error } = await supabase.from('trip_legs')
       .select('id, trip_id, leg, status, persons, billed_km, picked_up_at, dropped_at, trip:trips(trip_number, status, trip_date, start_time, waits, meter_km, loaded_km), stops:trip_stops(kind, address, planned_at, done_at)')
       .eq('request_id', request.id).neq('status', 'cancelled').order('created_at');
-    setLegs(data || []);
+    if (!error) setLegs(data || []); // a failed refresh keeps what is shown
     // A car asked for on New Request, while the request still waits for one
     if (request.join_trip_id && [...WAITING_APPROVAL, ...WAITING_CAR].includes(request.current_status)) {
       fetchJoinWish(request.id).then(setWish).catch(() => setWish(null));
     } else {
       setWish(null);
     }
+    if (mine && (data || []).some((l) => l.leg === 'return')) fetchReturnHistory(request.id).then(setTold).catch(() => {});
     // How many others were in the car on each finished run
     const done = [...new Set((data || []).filter((l) => l.trip?.status === 'completed').map((l) => l.trip_id))];
     const counts = await Promise.all(done.map((id) => fetchSharedTrip(id).then((t) => [id, t.shared_with]).catch(() => [id, null])));
     setSharedWith(Object.fromEntries(counts));
-  }, [request.id, request.join_trip_id, request.current_status]);
+  }, [request.id, request.join_trip_id, request.current_status, mine]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => onTripChanged(load), [load]); // picked up or dropped, from the live map below
 
   const isReturn = request.journey === 'return';
   if (!isReturn && request.share_ok !== false && !legs.length && !wish) return null;
 
-  const mine = request.user_id === userId;
   const returnLeg = legs.find((l) => l.leg === 'return' && l.status === 'planned' && ['planned', 'in_progress'].includes(l.trip?.status));
+  // Said before the outward journey, the driver would take "ready" for the wrong pickup
+  const outward = legs.find((l) => l.leg === 'out');
+  const outwardDone = !outward || outward.status === 'dropped';
 
   const tell = async (status) => {
     const minutes = status === 'late' ? Number(late) : undefined;
@@ -73,6 +82,7 @@ const JourneyCard = ({ request, userId }) => {
     try {
       const res = await sendReturnStatus(request.id, status, minutes);
       toast.success(res.message);
+      if (res.history) setTold(res.history);
       setLate('');
     } catch (err) { toast.error(err.message); } finally { setBusy(null); }
   };
@@ -150,16 +160,34 @@ const JourneyCard = ({ request, userId }) => {
       {mine && returnLeg && (
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3">
           <span className="text-sm font-semibold text-gray-800 mr-1">Return pickup:</span>
-          <button onClick={() => tell('ready')} disabled={!!busy}
-            className="px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-bold flex items-center gap-1.5">
-            {busy === 'ready' ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}I'm ready
-          </button>
+          {outwardDone && (
+            <button onClick={() => tell('ready')} disabled={!!busy}
+              className="px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-bold flex items-center gap-1.5">
+              {busy === 'ready' ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}I'm ready
+            </button>
+          )}
           <input type="number" min="5" max="600" value={late} onChange={(e) => setLate(e.target.value)} placeholder="Minutes"
             className="w-24 px-3 py-2 border border-gray-300 rounded-lg text-sm" />
           <button onClick={() => tell('late')} disabled={!!busy}
             className="px-3 py-2 rounded-lg border border-amber-400 text-amber-800 text-sm font-bold flex items-center gap-1.5">
             {busy === 'late' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Timer className="w-4 h-4" />}Running late
           </button>
+          {!outwardDone && <p className="w-full text-xs text-gray-500">"I'm ready" shows here once your outward journey is done.</p>}
+        </div>
+      )}
+      {mine && told.length > 0 && (
+        <div className="mt-3">
+          <p className="text-xs font-semibold text-gray-500 mb-1.5">You told the driver</p>
+          <ul className="space-y-1.5 text-sm">
+            {told.map((t) => (
+              <li key={t.at} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {t.status === 'ready' ? <CheckCircle2 className="w-4 h-4 text-green-600" /> : <Timer className="w-4 h-4 text-amber-600" />}
+                <span className="font-medium text-gray-900">{t.status === 'ready' ? "I'm ready" : `Running late by ${t.minutes} minutes`}</span>
+                <span className="text-gray-500">{IST_DATE_TIME(t.at)}</span>
+                {t.count > 1 && <span className="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 text-xs font-medium">Tapped {t.count} times</span>}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </div>
