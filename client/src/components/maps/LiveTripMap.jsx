@@ -105,6 +105,8 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
     const watch = () => socket.emit('watch-trip', requestId, (r) => setLive(!!r?.ok));
     const onLocation = (p) => {
       if (p.request_id !== requestId) return;
+      // The return's car may be out already while this map follows the outward one
+      if (p.trip_id && sharedRef.current && p.trip_id !== sharedRef.current.trip_id) return;
       const waitingForPickup = sharedRef.current && sharedRef.current.my_leg?.status === 'planned';
       setPoints((prev) => {
         if (waitingForPickup) return [p];
@@ -153,15 +155,22 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
 
   const pickup = trip?.pickup;
   const destination = trip?.destination;
-  const started = shared ? shared.my_leg?.status === 'aboard' : trip?.current_status === 'in_progress';
-  const target = started ? destination : pickup;
+  // Dropped, while the car still has other stops or the drive back: nothing left to wait for
+  const arrived = shared?.my_leg?.status === 'dropped';
+  const started = shared ? arrived || shared.my_leg?.status === 'aboard' : trip?.current_status === 'in_progress';
+  const target = arrived ? null : started ? destination : pickup;
 
   // Road route from the car to where it is going (or pickup to destination before any GPS)
   useEffect(() => {
     const from = last;
     const start = from || pickup;
     const end = from ? target : destination;
-    if (!start || !end) { setRoute(null); setRouteFailed(false); return; }
+    if (!start || !end) {
+      routeFor.current = { at: 0, from: null, to: null }; // an answer still on its way is out of date
+      setRoute(null);
+      setRouteFailed(false);
+      return;
+    }
     const r = routeFor.current;
     const fresh = Date.now() - r.at < ROUTE_REFRESH_MS
       && r.from && metresBetween(r.from, start) < ROUTE_REFRESH_METRES
@@ -200,9 +209,12 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
   if (!trip) return <div className="bg-white rounded-xl border border-gray-200 h-80 animate-pulse" />;
 
   const info = STATE_INFO[state] || STATE_INFO.waiting;
+  // Dropped by this car, which stays for the return: it is not on its way from anywhere
+  const carWaits = state === 'on_the_way' && !shared?.stops_before && shared?.my_leg?.leg === 'return' && shared.my_leg.status === 'planned'
+    && shared.my_stops?.some((s) => s.leg === 'out' && s.kind === 'drop' && s.done_at);
   const heading = state === 'waiting'
     ? `Live tracking starts at ${trip.opens_at ? new Date(trip.opens_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'trip time'}`
-    : started ? 'Heading to destination' : 'Driver heading to pickup';
+    : arrived ? 'Journey finished' : carWaits ? 'The car is waiting for your return' : started ? 'Heading to destination' : 'Driver heading to pickup';
   const sharedLine = shared && `${shared.trip_number} · ${shared.vehicle?.vehicle_number || ''} · ${shared.driver?.full_name || ''}${shared.others ? ` · shared with ${shared.others} other${shared.others === 1 ? '' : 's'}` : ''}`;
   // From the car to its next point: by road, or a rough estimate if the road service is down
   const toGo = route?.fromCar ? route : (routeFailed && last && target ? estimateRoute(last, target) : null);
@@ -231,7 +243,7 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <span className={`px-3 py-1 rounded-full text-xs font-bold ${info.bg}`}>{info.label}</span>
+          <span className={`px-3 py-1 rounded-full text-xs font-bold ${info.bg}`}>{carWaits ? 'Waiting for you' : info.label}</span>
           <span title={live ? 'Live' : 'Reconnecting'} className={live ? 'text-green-600' : 'text-gray-400'}>
             {live ? <Wifi className="w-4 h-4" /> : <WifiOff className="w-4 h-4" />}
           </span>

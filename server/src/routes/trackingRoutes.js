@@ -171,17 +171,24 @@ router.get('/my-schedule', async (req, res) => {
     }
 });
 
-// The shared trip a request is on now: the running one, else the next planned, else the last
+// The journey a request is on now: the one the passenger is in the car for, else the next
+// one still to come, else the last one done. Outward and return can be on the same trip.
 const sharedTripOf = async (requestId) => {
     const { data: legs } = await supabaseAdmin.from('trip_legs')
         .select('id, leg, status, trip:trips(id, status, trip_date, start_time)')
         .eq('request_id', requestId).neq('status', 'cancelled');
     if (!legs?.length) return null;
+    const step = (l) => {
+        if (!['planned', 'in_progress'].includes(l.trip.status)) return 2;
+        return { aboard: 0, planned: 1 }[l.status] ?? 2;
+    };
     const rank = { in_progress: 0, planned: 1, completed: 2, cancelled: 3 };
+    // Trip date and time, then outward before return on the same trip
+    const order = (l) => `${l.trip.trip_date}${l.trip.start_time}${l.leg === 'out' ? 0 : 1}`;
     const pick = legs.filter((l) => l.trip)
-        .sort((a, b) => rank[a.trip.status] - rank[b.trip.status]
-            || `${a.trip.trip_date}${a.trip.start_time}`.localeCompare(`${b.trip.trip_date}${b.trip.start_time}`)
-            * (a.trip.status === 'completed' ? -1 : 1))[0];
+        .sort((a, b) => step(a) - step(b)
+            || rank[a.trip.status] - rank[b.trip.status]
+            || order(a).localeCompare(order(b)) * (step(a) === 2 ? -1 : 1))[0];
     return pick ? { legId: pick.id, tripId: pick.trip.id } : null;
 };
 
@@ -229,6 +236,7 @@ const sendSharedTracking = async (req, res, request, { legId, tripId }) => {
     const myLegs = live.filter((l) => l.request_id === request.id);
     const myLeg = myLegs.find((l) => l.id === legId) || myLegs[0];
     const myStops = stops.filter((s) => myLegs.some((l) => l.id === s.leg_id));
+    const stopNow = (kind) => myStops.find((s) => s.leg_id === myLeg?.id && s.kind === kind) || null;
     const isOffice = ['admin', 'registrar'].includes(req.profile.role);
 
     const clock = tripClock(trip);
@@ -283,8 +291,8 @@ const sendSharedTracking = async (req, res, request, { legId, tripId }) => {
             request_number: request.request_number,
             current_status: request.current_status,
             trip_started_at: replay ? replay.started_at : (myLeg?.picked_up_at || null),
-            pickup: replay ? replay.pickup : (next?.kind === 'drop' || !next ? (myStops.find((s) => s.kind === 'pickup') || null) : next),
-            destination: replay ? replay.destination : (myStops.find((s) => s.kind === 'drop' && (!next || s.seq >= next.seq)) || myStops.filter((s) => s.kind === 'drop').pop() || null),
+            pickup: replay ? replay.pickup : stopNow('pickup'),
+            destination: replay ? replay.destination : stopNow('drop'),
             place_of_visit: request.place_of_visit,
             gps: {
                 distance_km: replay ? replay.billed_km : (myLeg?.billed_km ?? null),
