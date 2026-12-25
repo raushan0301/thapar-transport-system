@@ -43,7 +43,10 @@ const DriverAppContent = () => {
   return (
     <div className="max-w-4xl space-y-10">
       <header className="flex flex-col sm:flex-row sm:items-center gap-5">
-        <img src="/icons/icon-192.png" alt="" className="w-20 h-20 rounded-2xl shadow-md border border-gray-100" />
+        {/* Transparent logo on its own tile, so a browser's forced dark mode can't turn it into a white box */}
+        <div className="w-20 h-20 shrink-0 rounded-2xl shadow-md border border-gray-100 bg-white">
+          <img src="/icons/logo-mark.png" alt="" className="w-full h-full" />
+        </div>
         <div>
           <h1 className="text-3xl font-bold text-gray-900">TTMS Driver App</h1>
           <p className="mt-2 text-gray-600 max-w-2xl">
