@@ -74,6 +74,10 @@ const StartTrip = ({ trip, onStarted }) => {
 // ── Steps 2 and 3: fuel and other charges, then the closing meter ───────────
 const Running = ({ trip, onFinished }) => {
   const [expenses, setExpenses] = useState([]);
+  const places = [
+    { lat: trip.pickup_lat, lng: trip.pickup_lng },
+    { lat: trip.destination_lat, lng: trip.destination_lng },
+  ];
 
   const load = useCallback(async () => {
     try { setExpenses(await fetchTripExpenses(trip.id)); }
@@ -82,7 +86,7 @@ const Running = ({ trip, onFinished }) => {
   useEffect(() => { load(); }, [load]);
 
   return (
-    <RunningTrip trip={trip} expenses={expenses}
+    <RunningTrip trip={trip} expenses={expenses} places={places}
       onAdd={async (expense) => { await addTripExpense(trip.id, expense); await load(); }}
       onRemove={async (id) => { await removeTripExpense(id); await load(); }}
       onFinish={async (closing) => {

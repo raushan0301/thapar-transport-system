@@ -157,6 +157,7 @@ const SharedTripCard = ({ trip, onChanged }) => {
             <RunningTrip trip={trip} expenses={trip.expenses || []}
               onAdd={async (expense) => { await addSharedTripExpense(trip.id, expense); onChanged(); }}
               onRemove={async (id) => { await removeSharedTripExpense(id); onChanged(); }}
+              places={stops.filter((s) => legById[s.leg_id].status !== 'no_show')}
               onFinish={finish}
               notYet={allDone ? null : 'You can finish the trip after the last stop.'} />
           </div>

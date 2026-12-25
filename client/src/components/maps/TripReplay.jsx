@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Polyline, Popup, CircleMarker, useMap } from 'react-leaflet';
 import { Play, Pause, RotateCcw, History, AlertTriangle, CheckCircle2 } from 'lucide-react';
-import { TILE_URL, TILE_ATTRIBUTION, DEFAULT_CENTER, pickupIcon, destinationIcon, metresBetween } from './mapBasics';
+import { TILE_URL, TILE_ATTRIBUTION, DEFAULT_CENTER, pickupIcon, destinationIcon } from './mapBasics';
+import { metresBetween } from '../../utils/geo';
 import AnimatedCar from './AnimatedCar';
 import { fetchTripTracking } from '../../services/trackingApi';
 
@@ -126,7 +127,10 @@ const TripReplay = ({ requestId }) => {
 
   if (error) return null;
   if (!data) return <div className="bg-white rounded-xl border border-gray-200 h-72 animate-pulse" />;
-  const { pickup, destination, gps } = data.trip;
+  const { pickup, destination, gps, billed_km: billedKm } = data.trip;
+  // One line for each car, with what its GPS and its meter measured
+  const measured = (gps?.cars || [gps]).filter((c) => c?.distance_km != null);
+  const mismatch = measured.some((c) => c.meter_mismatch);
   if (pts.length < 2 && !pickup && !destination) return null;
 
   return (
@@ -185,14 +189,21 @@ const TripReplay = ({ requestId }) => {
         </div>
       )}
 
-      {gps?.distance_km != null && (
-        <div className={`px-4 py-3 border-t text-sm flex items-start gap-2 ${gps.meter_mismatch ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-gray-50 border-gray-100 text-gray-700'}`}>
-          {gps.meter_mismatch ? <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> : <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-green-600" />}
-          <p>
-            GPS distance <b>{Number(gps.distance_km).toFixed(1)} km</b> · meter distance <b>{gps.meter_km ?? '—'} km</b>
-            {gps.gap_minutes ? ` · ${gps.gap_minutes} min with no signal` : ''}
-            {gps.meter_mismatch ? '. These differ by more than 20%: please check the meter photos.' : '. They match.'}
-          </p>
+      {measured.length > 0 && (
+        <div className={`px-4 py-3 border-t text-sm flex items-start gap-2 ${mismatch ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-gray-50 border-gray-100 text-gray-700'}`}>
+          {mismatch ? <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> : <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-green-600" />}
+          <div className="space-y-1">
+            {measured.map((c) => (
+              <p key={c.trip_number || 'trip'}>
+                {measured.length > 1 && <b>{c.trip_number}: </b>}
+                GPS distance <b>{Number(c.distance_km).toFixed(1)} km</b> · car meter <b>{c.meter_km ?? '—'} km</b>
+                {c.gap_minutes ? ` · ${c.gap_minutes} min with no signal` : ''}
+                {c.meter_mismatch === true && '. These do not match: please check the meter photos.'}
+                {c.meter_mismatch === false && '. They match.'}
+              </p>
+            ))}
+            {billedKm != null && <p>Billed for this request: <b>{billedKm} km</b>, only the part with the passenger in the car.</p>}
+          </div>
         </div>
       )}
     </div>

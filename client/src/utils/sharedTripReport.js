@@ -7,6 +7,7 @@
 
 import { supabase } from '../services/supabase';
 import { LEG_LABEL } from '../services/sharedTripsApi';
+import { meterMismatch } from './meterCheck';
 
 const fmtDate = (d) => (d
   ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
@@ -75,7 +76,7 @@ export const sharedColumns = (r) => ({
 export const loadSharedTrips = async ({ start, end } = {}) => {
   let q = supabase.from('trips')
     .select(`id, trip_number, trip_date, start_time, status, waits, opening_meter, closing_meter,
-      meter_km, loaded_km, gps_distance_km, gps_meter_mismatch,
+      meter_km, loaded_km, gps_distance_km,
       vehicle:vehicles(vehicle_number, vehicle_type), driver:drivers(full_name),
       legs:trip_legs(leg, status, persons, solo_km, billed_km,
         request:transport_requests(request_number, department, rate_per_km, user:users!transport_requests_user_id_fkey(full_name))),
@@ -139,7 +140,7 @@ export const sharedTripRows = (trips) => trips.map((t, idx) => {
     'Fuel (₹)': f.fuelAmount || '—',
     'Tolls / Parking / Other (₹)': f.otherAmount || '—',
     'GPS KM': t.gps_distance_km ?? '—',
-    'GPS vs Meter': t.gps_meter_mismatch ? 'Check: GPS and meter differ' : (t.gps_distance_km != null ? 'OK' : '—'),
+    'GPS vs Meter': { true: 'Check: GPS and meter differ', false: 'OK' }[meterMismatch(t.gps_distance_km, t.meter_km)] || '—',
   };
 });
 

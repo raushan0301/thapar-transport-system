@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { Camera, ExternalLink, Flag, Gauge, Plus } from 'lucide-react';
 import { EXPENSE_LABELS } from '../../services/tripService';
 import { BillList, billTotal, money } from '../common/TripBills';
+import { checkMeterKm } from '../../utils/meterCheck';
 
 // The forms a driver fills in on a trip: opening meter, fuel and charges, closing meter.
 // The same for a trip with a stop list (SharedTripCard) and one without (DriverTripModal);
@@ -146,16 +147,19 @@ const AddExpense = ({ onAdd, onDone }) => {
   );
 };
 
-const FinishMeter = ({ openingMeter, onFinish, onCancel }) => {
+const FinishMeter = ({ openingMeter, places, onFinish, onCancel }) => {
   const [meter, setMeter] = useState('');
   const [photo, setPhoto] = useState(null);
   const [remarks, setRemarks] = useState('');
+  const [sure, setSure] = useState(''); // the unusual reading the driver has said is right
   const [busy, save] = useSave();
   const distance = meter !== '' ? Number(meter) - Number(openingMeter) : null;
+  const odd = checkMeterKm(distance, places);
 
   const finish = () => {
     if (meter === '') return toast.error('Enter the closing meter reading');
     if (Number(meter) <= Number(openingMeter)) return toast.error(`Closing reading must be more than ${openingMeter}`);
+    if (odd && sure !== meter) return toast.error('Check the closing meter reading again');
     if (!photo) return toast.error('Upload a photo of the closing meter');
     return save(() => onFinish({ closingMeter: meter, photo, remarks }));
   };
@@ -167,6 +171,15 @@ const FinishMeter = ({ openingMeter, onFinish, onCancel }) => {
         <input type="number" inputMode="numeric" value={meter} onChange={(e) => setMeter(e.target.value)}
           placeholder={`More than ${openingMeter}`} className={inputCls} />
         {distance > 0 && <p className="text-sm font-bold text-gray-800 mt-2">Distance: {distance} km</p>}
+        {odd && (
+          <div className="mt-2 bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm text-amber-900 space-y-2">
+            <p>{distance} km looks too {odd.off} for this trip. Going and coming back is usually about {odd.routeKm} km. Read the meter again.</p>
+            <label className="flex items-center gap-2 font-bold py-1">
+              <input type="checkbox" checked={sure === meter} onChange={(e) => setSure(e.target.checked ? meter : '')} className="w-5 h-5 accent-amber-600" />
+              The reading is correct
+            </label>
+          </div>
+        )}
       </div>
       <PhotoInput label="Photo of the closing meter" file={photo} onChange={setPhoto} />
       <div>
@@ -188,8 +201,9 @@ const FinishMeter = ({ openingMeter, onFinish, onCancel }) => {
  * A running trip: the opening meter, fuel and charges so far, and the buttons to add one or
  * finish. trip: { opening_meter, opening_meter_photo }. The functions save to the server and
  * throw with a message when they can't. `notYet` says why the trip can't be finished.
+ * `places` are the trip's stops in order, to notice a wrong closing reading.
  */
-export const RunningTrip = ({ trip, expenses, onAdd, onRemove, onFinish, notYet }) => {
+export const RunningTrip = ({ trip, expenses, places, onAdd, onRemove, onFinish, notYet }) => {
   const [view, setView] = useState('list'); // list | add | finish
   const [, run] = useSave();
   const back = () => setView('list');
@@ -216,7 +230,7 @@ export const RunningTrip = ({ trip, expenses, onAdd, onRemove, onFinish, notYet 
       <BillList expenses={expenses} onRemove={view === 'list' ? (id) => run(() => onRemove(id)) : undefined} />
 
       {view === 'add' && <AddExpense onAdd={onAdd} onDone={back} />}
-      {view === 'finish' && <FinishMeter openingMeter={trip.opening_meter} onFinish={onFinish} onCancel={back} />}
+      {view === 'finish' && <FinishMeter openingMeter={trip.opening_meter} places={places} onFinish={onFinish} onCancel={back} />}
       {view === 'list' && (
         <>
           <div className="grid grid-cols-2 gap-3">

@@ -28,10 +28,10 @@ const joinNote = (wish, status) => {
   }
   return { tone: 'blue', title: `You asked to join ${wish.trip_number}, leaving ${when}`, text: 'Your request is approved. The Transport Office will add you to this car and tell you your pickup time. If it is full by then, you get a vehicle as usual.' };
 };
-// "You shared TP-2026-0004 with 1 other person. The car drove 150 km …"
+// "You shared TP-2026-0004 with 1 other person. The car's meter shows 150 km …"
 const splitNote = (leg, others) => {
   const t = leg.trip;
-  const drove = t.meter_km != null ? ` The car drove ${t.meter_km} km on this run${t.loaded_km != null ? `, ${t.loaded_km} km of it with passengers` : ''}.` : '';
+  const drove = t.meter_km != null ? ` The car's meter shows ${t.meter_km} km for this run${t.loaded_km != null ? `, ${t.loaded_km} km of it with passengers` : ''}.` : '';
   const office = ' The Transport Office pays for the km driven with nobody aboard.';
   if (others == null) return `You are billed ${leg.billed_km} km for this journey.${drove}${office}`;
   if (others === 0) return `You had the car to yourself on ${t.trip_number}.${drove} You are billed ${leg.billed_km} km, the km with you aboard.${office}`;

@@ -1,6 +1,7 @@
 import React from 'react';
-import { Fuel, Receipt, Trash2, MessageSquare } from 'lucide-react';
+import { AlertTriangle, Fuel, Receipt, Trash2, MessageSquare } from 'lucide-react';
 import { EXPENSE_LABELS } from '../../services/tripService';
+import { meterMismatch } from '../../utils/meterCheck';
 
 // The driver's fuel, charges and meter photos, shown the same way to everyone: the driver
 // while the trip runs, and the requester, head, Registrar and Admin on the request.
@@ -49,6 +50,16 @@ export const MeterPhotos = ({ of }) => (of?.opening_meter_photo || of?.closing_m
   </div>
 ) : null);
 
+/** Says when the meter and GPS disagree, so that someone looks at the photos above it. */
+const MeterWarning = ({ meterKm, gpsKm, gapMinutes, children }) => (meterMismatch(gpsKm, meterKm) ? (
+  <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3 flex items-start gap-2">
+    <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+    <span>
+      The meter readings say {meterKm} km, but GPS recorded {Number(gpsKm).toFixed(1)} km{gapMinutes ? ` (with ${gapMinutes} min of no signal)` : ''}. Please check the meter photos.{children}
+    </span>
+  </p>
+) : null);
+
 const Bills = ({ expenses }) => (expenses?.length ? (
   <div>
     <p className="text-sm text-gray-500 mb-2">Fuel &amp; charges · <span className="font-bold text-gray-900">{money(billTotal(expenses))}</span></p>
@@ -65,6 +76,9 @@ const CarLog = ({ car }) => (
       {car.trip_number} <span className="font-normal text-gray-500">· {car.legs.map((l) => LEGS[l]).join(' and ')}</span>
     </p>
     <MeterPhotos of={car} />
+    <MeterWarning meterKm={car.meter_km} gpsKm={car.gps_distance_km} gapMinutes={car.gps_gap_minutes}>
+      {Number(car.meter_km) > Number(car.gps_distance_km) && ' The bill does not use the meter: it counts only the km with the passenger in the car.'}
+    </MeterWarning>
     <Bills expenses={car.expenses} />
     {car.shared_with > 0 && car.expenses.length > 0 && (
       <p className="text-xs text-gray-500">
@@ -87,6 +101,9 @@ export const hasTripBills = (request, log) => !!(request?.opening_meter_photo ||
 const TripBills = ({ request, log }) => (hasTripBills(request, log) ? (
   <div className="space-y-4">
     <MeterPhotos of={request} />
+    {request.closing_meter != null && (
+      <MeterWarning meterKm={request.total_distance} gpsKm={request.gps_distance_km} gapMinutes={request.gps_gap_minutes}> The bill uses the meter readings.</MeterWarning>
+    )}
     <Bills expenses={log?.expenses} />
     {log?.car_trips?.map((car) => <CarLog key={car.id} car={car} />)}
   </div>

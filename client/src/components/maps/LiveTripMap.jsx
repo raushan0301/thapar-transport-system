@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap } from 'react-leaflet';
 import { Navigation, LocateFixed, Clock, Route as RouteIcon, Wifi, WifiOff } from 'lucide-react';
-import { TILE_URL, TILE_ATTRIBUTION, DEFAULT_CENTER, pickupIcon, destinationIcon, metresBetween, metresDriven } from './mapBasics';
+import { TILE_URL, TILE_ATTRIBUTION, DEFAULT_CENTER, pickupIcon, destinationIcon, metresDriven } from './mapBasics';
+import { metresBetween } from '../../utils/geo';
 import AnimatedCar from './AnimatedCar';
 import {
   fetchTripTracking, roadRoute, STATE_INFO, formatEta, formatKm, timeAgo,

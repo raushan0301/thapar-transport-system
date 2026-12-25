@@ -49,7 +49,7 @@ const DriverLogCard = ({ request }) => {
       <div className="space-y-4">
         {(finished || hasMeter) && (
           <div className="grid grid-cols-2 gap-4 pb-4 border-b border-gray-100 last:border-0 last:pb-0">
-            {hasMeter && <Item icon={Gauge} label={cars.length ? 'Car Meter' : 'Meter Reading'}>{metered.opening_meter} → {metered.closing_meter} km</Item>}
+            {hasMeter && <Item icon={Gauge} label={cars.length ? 'Car Meter' : 'Meter Reading'}>{metered.opening_meter} → {metered.closing_meter} km{cars.length ? ` (${metered.closing_meter - metered.opening_meter} km)` : ''}</Item>}
             {distance != null && <Item icon={Gauge} label={cars.length ? 'Distance Billed' : 'Distance'}>{distance} km</Item>}
             <Item icon={Fuel} label="Fuel">{log?.fuel != null ? `${log.fuel} L` : 'Not reported'}</Item>
             <Item icon={Receipt} label="Tolls / Parking / Other">{log?.tolls != null ? `₹${log.tolls}` : 'Not reported'}</Item>

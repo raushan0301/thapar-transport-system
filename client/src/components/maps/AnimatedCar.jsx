@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { useMap } from 'react-leaflet';
-import { carIcon, bearing, metresBetween } from './mapBasics';
+import { carIcon, bearing } from './mapBasics';
+import { metresBetween } from '../../utils/geo';
 
 const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 

@@ -181,7 +181,7 @@ const carLogsOf = async (requestId) => {
     const db = supabaseAdmin;
     const rode = ['planned', 'aboard', 'dropped'];
     const { data: legs, error } = await db.from('trip_legs')
-        .select('leg, trip_id, trip:trips(id, trip_number, status, opening_meter, closing_meter, opening_meter_photo, closing_meter_photo, driver_remarks)')
+        .select('leg, trip_id, trip:trips(id, trip_number, status, opening_meter, closing_meter, opening_meter_photo, closing_meter_photo, meter_km, gps_distance_km, gps_gap_minutes, driver_remarks)')
         .eq('request_id', requestId).in('status', rode).order('leg', { ascending: true }); // outward, then return
     if (error) throw error;
     const cars = new Map();
@@ -207,6 +207,7 @@ const carLogsOf = async (requestId) => {
             legs: legs.filter((l) => l.trip_id === id).map((l) => l.leg),
             opening_meter: car.opening_meter, closing_meter: car.closing_meter,
             opening_meter_photo: car.opening_meter_photo, closing_meter_photo: car.closing_meter_photo,
+            meter_km: car.meter_km, gps_distance_km: car.gps_distance_km, gps_gap_minutes: car.gps_gap_minutes,
             driver_remarks: car.driver_remarks,
             shared_with: Object.values(people).reduce((n, p) => n + p, 0),
             expenses: bills.data.filter((e) => e.trip_id === id),

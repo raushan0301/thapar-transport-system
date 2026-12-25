@@ -18,6 +18,7 @@ const TRACKING = {
     MIN_STEP_M: 10,           // smaller moves are GPS drift while parked, not driving
     MAX_SPEED_MS: 50,         // 180 km/h: a faster jump between two points is a GPS glitch
     MISMATCH_RATIO: 0.2,      // GPS and meter differ by more than 20%: flag it
+    MISMATCH_MIN_KM: 2,       // ...unless it is this little: the meter is read in whole km
     MAX_BATCH: 500,           // points in one upload
     FUTURE_SLACK_MIN: 2,      // phone clocks can run a little fast
 };
@@ -182,10 +183,16 @@ const summarise = (points) => {
     };
 };
 
-/** True when the GPS distance and the meter distance differ by more than 20%. */
+/**
+ * True when the GPS distance and the meter distance differ by more than 20%. A GPS distance
+ * of 0 counts: the phone was recording but the car did not move. Null when either is missing.
+ */
 const meterMismatch = (gpsKm, meterKm) => {
-    if (!(gpsKm > 0) || !(meterKm > 0)) return null;
-    return Math.abs(gpsKm - meterKm) / meterKm > TRACKING.MISMATCH_RATIO;
+    const gps = num(gpsKm);
+    const meter = num(meterKm);
+    if (gps === null || !(gps >= 0) || !(meter > 0)) return null;
+    const off = Math.abs(gps - meter);
+    return off > TRACKING.MISMATCH_MIN_KM && off / meter > TRACKING.MISMATCH_RATIO;
 };
 
 /**
