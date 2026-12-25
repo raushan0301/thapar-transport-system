@@ -3,7 +3,7 @@ import { X, ArrowRight, ArrowLeftRight, Lightbulb } from 'lucide-react';
 import { IST_DATE_TIME } from '../../services/sharedTripsApi';
 
 /**
- * Asked after "Plan trip" on a request with a return journey: does the car wait and bring
+ * Asked after "Assign Vehicle" on a request with a return journey: does the car wait and bring
  * them back, or only take them there? Shows what each means and which one is suggested.
  */
 const ReturnChoiceModal = ({ outward, back, advice, onChoose, onClose }) => {

@@ -1,5 +1,5 @@
 /* eslint-disable */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Button from '../../components/common/Button';
@@ -39,6 +39,8 @@ const VehicleAssignment = () => {
   const [openData, setOpenData] = useState(null);
   const [planKeys, setPlanKeys] = useState(null);
   const [returnChoice, setReturnChoice] = useState(null); // { outward, back, advice } while asking
+  const [opening, setOpening] = useState(null); // the request whose window is about to open
+  const journeys = useRef(null); // the open journeys as last asked for (a promise)
   const [loaded, setLoaded] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const wantedId = searchParams.get('request');
@@ -158,7 +160,7 @@ const VehicleAssignment = () => {
       setDrivers(driversData || []);
       setLoaded(true);
       // Shared trips and returns (never blocks the page)
-      fetchOpenJourneys().then(setOpenData).catch((err) => {
+      loadJourneys().catch((err) => {
         setOpenData(null);
         toast.error(`Shared trips could not load: ${err.message}`);
       });
@@ -169,7 +171,13 @@ const VehicleAssignment = () => {
     }
   };
 
-  const handleAssignClick = (request) => {
+  const loadJourneys = () => {
+    journeys.current = fetchOpenJourneys().then((data) => { setOpenData(data); return data; });
+    return journeys.current;
+  };
+
+  // The car and driver only, without stops
+  const askCarOnly = (request) => {
     setSelectedRequest(request);
     setSelectedVehicle('');
     setSelectedDriver('');
@@ -177,29 +185,44 @@ const VehicleAssignment = () => {
     setShowModal(true);
   };
 
-  // "Plan trip" on a request with a return: ask first whether the car waits for the return
-  const handlePlanClick = (request) => {
-    if (!openData) {
-      toast.error('The journeys are not loaded yet. Try again in a moment, or refresh the page.');
-      return;
+  const hasPlaces = (request) => request?.pickup_lat != null && request?.destination_lat != null;
+  // One seat of a vehicle's capacity is the driver's
+  const fits = (request) => vehicles.some((v) => v.capacity - 1 >= (request?.number_of_persons || 1));
+
+  // "Assign Vehicle", the one way to give a request its car: the window with its stops, vehicle
+  // and driver, where others can be added to the car. With a return, first whether the car waits
+  const handleAssignClick = async (request) => {
+    // Stops need places on the map, and the planner refuses a car with too few seats. Such a
+    // request can still be given a car
+    if (!hasPlaces(request) || (request.journey !== 'return' && !fits(request))) return askCarOnly(request);
+    setOpening(request.id);
+    try {
+      const find = (data, leg) => data?.open.find((l) => l.key === `${request.id}:${leg}`);
+      let data = await journeys.current?.catch(() => null);
+      if (!find(data, 'out')) data = await loadJourneys();
+      const outward = find(data, 'out');
+      const back = find(data, 'return');
+      if (!outward) {
+        toast.error('This request is no longer waiting for a vehicle');
+        fetchData();
+      } else if (back) setReturnChoice({ outward, back, advice: data.wait_advice?.[request.id] });
+      else setPlanKeys([outward.key]);
+    } catch (err) {
+      toast.error(`Could not open the request: ${err.message}. Please try again.`);
+    } finally {
+      setOpening(null);
     }
-    const outward = openData.open.find((l) => l.key === `${request.id}:out`);
-    const back = openData.open.find((l) => l.key === `${request.id}:return`);
-    if (outward && back) setReturnChoice({ outward, back, advice: openData.wait_advice?.[request.id] });
-    else setPlanKeys([`${request.id}:out`]);
   };
 
-  // "Assign Vehicle" or "Plan Trip" on a request page lands here with ?request=<id>: open that request's form
+  // "Assign Vehicle" on a request page (also from a notification) lands here with ?request=<id>:
+  // open the same window
   useEffect(() => {
     if (!wantedId || !loaded) return;
     const request = requests.find((req) => req.id === wantedId);
-    const isReturn = request?.journey === 'return';
-    if (isReturn && !openData) return; // the trip planner needs the open journeys first
     setSearchParams({}, { replace: true }); // once only, so a refresh doesn't open it again
     if (!request) toast.error('This request is no longer waiting for a vehicle');
-    else if (isReturn) handlePlanClick(request);
     else handleAssignClick(request);
-  }, [wantedId, loaded, requests, openData]);
+  }, [wantedId, loaded, requests]);
 
   const handleAssignVehicle = async () => {
     if (!selectedVehicle) {
@@ -392,16 +415,7 @@ const VehicleAssignment = () => {
                     </td>
                     <td className="px-4 py-4">
                       <div className="flex flex-wrap items-center gap-2 min-w-[9rem]">
-                        {req.journey === 'return' ? (
-                          <Button variant="primary" size="sm" onClick={() => handlePlanClick(req)}>Plan trip</Button>
-                        ) : (
-                          <>
-                            <Button variant="primary" size="sm" onClick={() => handleAssignClick(req)}>Assign Vehicle</Button>
-                            {openData?.open?.some((l) => l.key === `${req.id}:out`) && (
-                              <Button variant="outline" size="sm" onClick={() => setPlanKeys([`${req.id}:out`])}>Plan / share</Button>
-                            )}
-                          </>
-                        )}
+                        <Button variant="primary" size="sm" loading={opening === req.id} disabled={!!opening} onClick={() => handleAssignClick(req)}>Assign Vehicle</Button>
                         <Button variant="ghost" size="sm" className="text-red-600 hover:bg-red-50" onClick={() => { setRejectTarget(req); setRejectReason(''); }}>Reject</Button>
                       </div>
                     </td>
@@ -427,6 +441,7 @@ const VehicleAssignment = () => {
           key={planKeys.join()}
           initialKeys={planKeys}
           open={openData?.open || []}
+          initialTypes={Object.fromEntries(requests.filter((r) => r.trip_type).map((r) => [r.id, r.trip_type]))}
           vehicles={vehicles}
           drivers={drivers}
           onClose={() => setPlanKeys(null)}
@@ -471,6 +486,12 @@ const VehicleAssignment = () => {
                   </div>
                 </div>
               </div>
+
+              {vehicles.length > 0 && !fits(selectedRequest) && (
+                <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                  No free vehicle has enough seats for {selectedRequest?.number_of_persons} people. One seat of each vehicle is the driver's.
+                </p>
+              )}
 
               {/* Vehicle Selection */}
               <div>

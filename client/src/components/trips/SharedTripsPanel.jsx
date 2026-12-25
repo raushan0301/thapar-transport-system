@@ -12,7 +12,7 @@ import {
  *   - "Wants to join a car": approved requests whose requester picked a planned car
  *   - "Can share": groups of journeys the planner thinks fit one car
  *   - "Returns to arrange": returns with no car yet whose outward journey already has one
- *     (until then, "Plan trip" on the request asks whether the car waits for the return)
+ *     (until then, "Assign Vehicle" on the request asks whether the car waits for the return)
  *   - "Planned trips": trips not finished yet, with their stops; split or cancel
  */
 const Section = ({ icon: Icon, title, hint, children }) => (

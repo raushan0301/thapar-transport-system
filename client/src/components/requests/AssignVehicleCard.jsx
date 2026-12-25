@@ -16,7 +16,7 @@ const AssignVehicleCard = ({ request, role }) => {
       </div>
       <Button variant="success" icon={Truck} className="shrink-0"
         onClick={() => navigate(`/admin/vehicle-assignment?request=${request.id}`)}>
-        {request.journey === 'return' ? 'Plan Trip' : 'Assign Vehicle'}
+        Assign Vehicle
       </Button>
     </div>
   );

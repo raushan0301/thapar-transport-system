@@ -7,15 +7,18 @@ import TripTypeChoice from '../requests/TripTypeChoice';
 import DriverSelect from './DriverSelect';
 import { planSharedTrip, createSharedTrip, IST_DATE_TIME, LEG_LABEL } from '../../services/sharedTripsApi';
 
+// Within the limits for sharing: extra km, pickup time and length of the ride
+const fine = (info) => info.within_limit && info.late_minutes <= 30 && !(info.held_minutes > 30);
+
 // "45 min", or "18 h" for long waits
 const rideDelay = (min) => (min >= 120 ? `${Math.round(min / 60)} h` : `${min} min`);
 
 /**
- * Plan one trip: which journeys ride together, the stop order (best order suggested,
+ * "Assign Vehicle": plans one trip. Which journeys ride together, the stop order (best order suggested,
  * the Admin can move stops), the vehicle and the driver. Shows each person's extra km
  * against their limit, how late their pickup is and how much longer their ride takes.
  */
-const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreated }) => {
+const TripPlanModal = ({ initialKeys, initialTypes = {}, open, vehicles, drivers, onClose, onCreated }) => {
   const [keys, setKeys] = useState(initialKeys);
   const [order, setOrder] = useState(null); // null = let the planner choose
   const [plan, setPlan] = useState(null);
@@ -26,7 +29,7 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
   const [vehicleId, setVehicleId] = useState('');
   const [driverId, setDriverId] = useState('');
   const [adding, setAdding] = useState('');
-  const [tripTypes, setTripTypes] = useState({}); // by request id; official unless changed
+  const [tripTypes, setTripTypes] = useState(initialTypes); // by request id; official unless changed
 
   const byKey = useMemo(() => Object.fromEntries(open.map((l) => [l.key, l])), [open]);
 
@@ -75,7 +78,7 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
         legs: keys, order: order || undefined, vehicleId, driverId,
         tripTypes: Object.fromEntries(outwards.map((l) => [l.request_id, tripTypes[l.request_id] || 'official'])),
       });
-      toast.success(res.message || 'Trip planned');
+      toast.success(`Vehicle assigned: ${res.trip.trip_number}`);
       (res.notes || []).forEach((n) => toast(n, { icon: '⚠️' }));
       onCreated();
     } catch (err) {
@@ -103,7 +106,7 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
       <div className="bg-white rounded-xl shadow-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto">
         <div className="p-5 border-b border-gray-200 flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-2xl font-bold text-gray-900">{shared ? 'Plan shared trip' : 'Plan trip'}</h2>
+            <h2 className="text-2xl font-bold text-gray-900">{shared ? 'Assign Vehicle (shared trip)' : 'Assign Vehicle'}</h2>
             <p className="text-sm text-gray-600 mt-1">One run of the car, campus to campus. {shared ? 'Each passenger gives the driver their own OTP.' : 'The passenger gives the driver their OTP.'}</p>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="w-6 h-6" /></button>
@@ -124,8 +127,8 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
                     <span className="text-gray-800">{l?.requester}</span>
                     <span className="text-gray-500">{l?.persons} person{l?.persons === 1 ? '' : 's'}</span>
                     {l && !l.share_ok && shared && <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-medium">Did not agree to share</span>}
-                    {info && (
-                      <span className={`text-xs ${info.within_limit && info.late_minutes <= 30 && !(info.held_minutes > 30) ? 'text-gray-600' : 'text-red-600 font-semibold'}`}>
+                    {info && (shared || !fine(info)) && (
+                      <span className={`text-xs ${fine(info) ? 'text-gray-600' : 'text-red-600 font-semibold'}`}>
                         alone {info.solo_km} km · rides {info.ride_km} km · extra {info.extra_km}/{info.allowed_extra_km} km
                         {info.late_minutes > 0 ? ` · pickup ${info.late_minutes} min late` : ''}
                         {info.held_minutes > 30 ? ` · ride ${rideDelay(info.held_minutes)} longer than alone` : ''}
@@ -185,10 +188,13 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
                       <p className="text-xs text-gray-500 truncate">{s.address || `${s.lat.toFixed(4)}, ${s.lng.toFixed(4)}`}</p>
                     </div>
                     <span className="text-xs text-gray-700 whitespace-nowrap">{IST_DATE_TIME(s.planned_at)}</span>
-                    <div className="flex flex-col">
-                      <button onClick={() => move(i, -1)} disabled={i === 0} className="text-gray-400 hover:text-gray-800 disabled:opacity-30"><ArrowUp className="w-3.5 h-3.5" /></button>
-                      <button onClick={() => move(i, 1)} disabled={i === plan.stops.length - 1} className="text-gray-400 hover:text-gray-800 disabled:opacity-30"><ArrowDown className="w-3.5 h-3.5" /></button>
-                    </div>
+                    {/* One journey has only one order: pickup, then drop */}
+                    {keys.length > 1 && (
+                      <div className="flex flex-col">
+                        <button onClick={() => move(i, -1)} disabled={i === 0} className="text-gray-400 hover:text-gray-800 disabled:opacity-30"><ArrowUp className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => move(i, 1)} disabled={i === plan.stops.length - 1} className="text-gray-400 hover:text-gray-800 disabled:opacity-30"><ArrowDown className="w-3.5 h-3.5" /></button>
+                      </div>
+                    )}
                   </li>
                 );
               })}
@@ -199,7 +205,9 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
           {outwards.length > 0 && (
             <div className="rounded-lg border-2 border-blue-200 bg-blue-50 p-4">
               <h3 className="font-semibold text-gray-900">Trip type <span className="text-red-500">*</span></h3>
-              <p className="text-sm text-gray-600 mt-0.5 mb-3">Official is chosen unless you change it.</p>
+              <p className="text-sm text-gray-600 mt-0.5 mb-3">
+                {outwards.some((l) => initialTypes[l.request_id]) ? 'Chosen before for this request. You can change it.' : 'Official is chosen unless you change it.'}
+              </p>
               <div className="space-y-3">
                 {outwards.map((l) => (
                   <div key={l.key} className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-2 items-center">
@@ -226,6 +234,7 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
                 ))}
               </SelectBox>
               {plan && <p className="text-xs text-gray-500 mt-1">Needs {plan.peak_seats} seat{plan.peak_seats === 1 ? '' : 's'} at most{seats ? `; this vehicle has ${seats.capacity - 1}` : ''}.</p>}
+              {!vehicles.length && <p className="text-xs text-red-600 mt-1">No vehicle is free right now.</p>}
               {seatsNote && <p className="text-xs text-red-600 mt-1">{seatsNote}</p>}
             </div>
             <div>
@@ -240,7 +249,7 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
           <Button variant="outline" onClick={onClose}>Close</Button>
           <Button variant="primary" onClick={create} disabled={saving || busy || !plan || !!error}>
             {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Check className="w-4 h-4 mr-2" />}
-            {shared ? 'Plan shared trip' : 'Plan trip'}
+            Assign Vehicle
           </Button>
         </div>
       </div>
