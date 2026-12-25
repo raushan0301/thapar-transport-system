@@ -3,6 +3,11 @@ const router = express.Router();
 const { supabaseAdmin } = require('../config/database');
 const { optionalAuth, verifyToken } = require('../middleware/auth');
 const { checkRole } = require('../middleware/roleCheck');
+const logger = require('../utils/logger');
+
+// The same rules as the database, checked before a login is created
+const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const PHONE = /^\+?[0-9]{10,15}$/;
 
 // POST /api/v1/users — create a new user with pre-confirmed email
 router.post('/', optionalAuth, async (req, res) => {
@@ -19,6 +24,14 @@ router.post('/', optionalAuth, async (req, res) => {
 
     if (!email || !password || !full_name || !role) {
         return res.status(400).json({ success: false, message: 'Missing required fields' });
+    }
+    email = String(email).trim().toLowerCase();
+    phone = String(phone || '').replace(/[\s()-]/g, '') || null;
+    if (!EMAIL.test(email)) {
+        return res.status(400).json({ success: false, message: 'Please enter a valid email address' });
+    }
+    if (phone && !PHONE.test(phone)) {
+        return res.status(400).json({ success: false, message: 'Please enter a phone number with at least 10 digits' });
     }
 
     // Security check: Force role to 'user' unless logged in as admin
@@ -127,7 +140,13 @@ router.post('/', optionalAuth, async (req, res) => {
             }]);
 
         if (dbError) {
-            return res.status(500).json({ success: false, message: 'Auth account found/created, but failed to sync user record to database: ' + dbError.message });
+            logger.error('Saving a new user failed:', dbError.message);
+            // A login without a user record can neither sign in nor register again
+            if (authData?.user) await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
+            return res.status(500).json({
+                success: false,
+                message: isAdminCaller ? `The user could not be saved: ${dbError.message}` : 'The account could not be created. Please try again.'
+            });
         }
 
         return res.status(201).json({

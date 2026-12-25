@@ -1,11 +1,10 @@
 import { io } from 'socket.io-client';
 import { supabase } from './supabase';
+import apiBase from '../utils/apiBase';
 
 // The live-updates connection, in its own file so the socket library is downloaded
 // only by the pages that show live maps.
 
-let apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001/api/v1';
-if (!apiBase.includes('/api/v1')) apiBase = `${apiBase.replace(/\/$/, '')}/api/v1`;
 const serverOrigin = new URL(apiBase).origin;
 
 // ── Live updates (one shared connection for the whole tab) ─────────────────

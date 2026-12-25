@@ -3,6 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { UserPlus, Mail, Lock, User, Phone, Building, Briefcase } from 'lucide-react';
 import { getDepartments } from '../../services/departmentService';
+import apiBase from '../../utils/apiBase';
+
+const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const PHONE = /^\+?[0-9]{10,15}$/;
+// People write 98765 43210 or 98765-43210
+const cleanPhone = (phone) => phone.replace(/[\s()-]/g, '');
 
 const Register = () => {
   const navigate = useNavigate();
@@ -34,11 +40,13 @@ const Register = () => {
     const newErrors = {};
     if (!formData.full_name) newErrors.full_name = 'Name is required';
     if (!formData.email) newErrors.email = 'Email is required';
+    else if (!EMAIL.test(formData.email.trim())) newErrors.email = 'Enter a valid email address';
     if (!formData.password) newErrors.password = 'Password is required';
     if (formData.password.length < 6) newErrors.password = 'Password must be at least 6 characters';
     if (formData.password !== formData.confirmPassword) newErrors.confirmPassword = 'Passwords do not match';
     if (!formData.department_id) newErrors.department_id = 'Choose your department';
     if (!formData.phone) newErrors.phone = 'Phone is required';
+    else if (!PHONE.test(cleanPhone(formData.phone))) newErrors.phone = 'Enter a phone number with at least 10 digits';
     return newErrors;
   };
 
@@ -50,34 +58,36 @@ const Register = () => {
       return;
     }
 
+    setErrors({});
     setLoading(true);
     try {
       // Use the backend API which creates the user with email_confirm: true
       // and inserts into the users table using the service-role key (bypasses RLS)
-      const apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001/api/v1';
+      const email = formData.email.trim().toLowerCase();
       const res = await fetch(`${apiBase}/users`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: formData.email,
+          email,
           password: formData.password,
           full_name: formData.full_name,
           department_id: formData.department_id,
           department: departments.find((d) => d.id === formData.department_id)?.code || '',
           designation: formData.designation,
-          phone: formData.phone,
+          phone: cleanPhone(formData.phone),
           role: 'user',
         }),
-      });
+      }).catch(() => { throw new Error('Could not reach the server. Check your connection and try again.'); });
 
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
 
+      if (res.status === 409) setErrors({ email: 'This email already has an account' });
       if (!res.ok) {
-        throw new Error(result.message || 'Registration failed');
+        throw new Error(result.message || result.error?.message || 'The account could not be created. Please try again.');
       }
 
       // Account created + confirmed — now sign in immediately
-      const { data: signInData, error: signInError } = await signIn(formData.email, formData.password);
+      const { data: signInData, error: signInError } = await signIn(email, formData.password);
 
       if (signInError) {
         // Account created but sign-in failed — redirect to login
@@ -92,8 +102,8 @@ const Register = () => {
       }
     } catch (err) {
       // Show the actual error from the server
-      const msg = err.message || 'Registration failed. Please try again.';
-      setErrors({ submit: msg });
+      setErrors((prev) => ({ ...prev, submit: err.message }));
+      window.scrollTo({ top: 0, behavior: 'smooth' }); // the message is above the form
     } finally {
       setLoading(false);
     }
@@ -116,7 +126,7 @@ const Register = () => {
 
         {/* Register Form */}
         {errors.submit && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl flex items-center gap-3 animate-pulse">
+          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl flex items-center gap-3">
             <div className="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center flex-shrink-0">
               <span className="text-red-600 font-bold">!</span>
             </div>
@@ -185,6 +195,7 @@ const Register = () => {
                   ))}
                 </select>
               </div>
+              {errors.department_id && <p className="text-sm text-red-600 mt-1">{errors.department_id}</p>}
             </div>
             <div className="space-y-2">
               <label className="block text-sm font-bold text-gray-700">Phone</label>
@@ -202,6 +213,7 @@ const Register = () => {
                     }`}
                 />
               </div>
+              {errors.phone && <p className="text-sm text-red-600 mt-1">{errors.phone}</p>}
             </div>
           </div>
 

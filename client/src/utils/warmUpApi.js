@@ -1,5 +1,4 @@
-let apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001/api/v1';
-if (!apiBase.includes('/api/v1')) apiBase = `${apiBase.replace(/\/$/, '')}/api/v1`;
+import apiBase from './apiBase';
 
 /**
  * The API host sleeps when idle and takes a while to wake. Ping it as soon as the app

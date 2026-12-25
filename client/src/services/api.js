@@ -2,10 +2,7 @@
 import axios from 'axios';
 import { supabase } from './supabase';
 import { renewAccess } from './session';
-
-// Use environment variable from Create React App (defaults to local dev port if not set)
-let apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001/api/v1';
-if (apiBase && !apiBase.includes('/api/v1')) apiBase = `${apiBase.replace(/\/$/, '')}/api/v1`;
+import apiBase from '../utils/apiBase';
 
 const api = axios.create({
   baseURL: apiBase,

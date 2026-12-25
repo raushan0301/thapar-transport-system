@@ -1,9 +1,7 @@
 import { authFetch } from './session';
 import compressImage from '../utils/compressImage';
 import { tripChanged } from '../utils/tripEvents';
-
-let apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001/api/v1';
-if (!apiBase.includes('/api/v1')) apiBase = `${apiBase.replace(/\/$/, '')}/api/v1`;
+import apiBase from '../utils/apiBase';
 
 // Calls a driver route on the server. `fields` may include File values (sent as a form).
 export const send = async (method, path, fields) => {

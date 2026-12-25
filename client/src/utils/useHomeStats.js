@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
+import apiBase from './apiBase';
 
 const KEY = 'ttms-home-stats';
-
-let apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001/api/v1';
-if (!apiBase.includes('/api/v1')) apiBase = `${apiBase.replace(/\/$/, '')}/api/v1`;
 
 const lastKnown = () => {
   try {

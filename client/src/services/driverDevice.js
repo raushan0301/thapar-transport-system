@@ -2,6 +2,7 @@ import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { accessToken, renewAccess, savedToken } from './session';
 import { sendPoints, pointsBody, fetchPhoneKey } from './trackingApi';
+import apiBase from '../utils/apiBase';
 
 /**
  * Where the driver's location comes from, and how points are uploaded:
@@ -18,9 +19,6 @@ const AUTOSTART_KEY = 'ttms.autostartDone';
 const BackgroundGeolocation = registerPlugin('BackgroundGeolocation');
 // Our own small Android helper: permissions, battery and autostart settings, app version
 export const TtmsDevice = registerPlugin('TtmsDevice');
-
-let apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001/api/v1';
-if (!apiBase.includes('/api/v1')) apiBase = `${apiBase.replace(/\/$/, '')}/api/v1`;
 
 /**
  * Starts watching the location. Calls onPoint({ lat, lng, accuracy, speed, heading, recorded_at })
