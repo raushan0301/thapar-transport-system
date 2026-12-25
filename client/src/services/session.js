@@ -12,6 +12,19 @@ let renewedAt = 0;
 
 export const accessToken = async () => (await supabase.auth.getSession()).data.session?.access_token || null;
 
+/**
+ * The person whose sign-in is saved on this device, even while it can't be renewed (slow or no
+ * internet). Supabase removes it when the sign-in really ends.
+ */
+export const savedUser = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(supabase.auth.storageKey));
+    return (saved?.refresh_token && saved.user?.id && saved.user) || null;
+  } catch {
+    return null;
+  }
+};
+
 /** A working sign-in to replace the one the server refused, or null. */
 export const renewAccess = async (refused) => {
   const current = await accessToken();

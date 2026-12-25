@@ -1,9 +1,10 @@
 import toast from 'react-hot-toast';
+import { accessToken, renewAccess } from '../services/session';
 
 export const handleSupabaseError = (error, context = 'perform this action') => {
 
     // Permission denied (RLS policy)
-    if (error.code === '42501' || error.code === 'PGRST301') {
+    if (error.code === '42501') {
         const message = `You don't have permission to ${context}. Please contact your administrator.`;
         toast.error(message);
         return message;
@@ -45,13 +46,12 @@ export const handleSupabaseError = (error, context = 'perform this action') => {
     }
 
     // Authentication error
-    if (error.message?.includes('JWT') || error.message?.includes('auth')) {
-        const message = 'Your session has expired. Please log in again.';
+    if (['PGRST301', 'PGRST303'].includes(error.code) || error.message?.includes('JWT')) {
+        // Renewed here, so what was typed in the form is kept. If the sign-in has really
+        // ended, AuthContext opens the login page.
+        const message = 'Your sign-in had to be renewed. Please try again.';
         toast.error(message);
-        // Optionally redirect to login
-        setTimeout(() => {
-            window.location.href = '/login';
-        }, 2000);
+        accessToken().then((token) => token && renewAccess(token)).catch(() => {});
         return message;
     }
 

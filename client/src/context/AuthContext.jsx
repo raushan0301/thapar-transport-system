@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
 import { supabase } from '../services/supabase';
 import toast from 'react-hot-toast';
+import { accessToken, savedUser } from '../services/session';
 import { getCachedProfile, setCachedProfile } from '../utils/profileCache';
 
 const AuthContext = createContext({});
@@ -21,6 +22,7 @@ export const AuthProvider = ({ children }) => {
   const personId = useRef(null);       // who is signed in now, for answers that arrive late
   const signingIn = useRef(null);
   const signingOut = useRef(null);
+  const renewalDue = useRef(false);    // opened with a saved sign-in that couldn't be renewed yet
   const leaving = useRef(false);       // true while this page itself signs the person out
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -31,6 +33,8 @@ export const AuthProvider = ({ children }) => {
     // Keep the same object while it's the same person. Supabase re-sends SIGNED_IN every
     // time the tab regains focus, and a new object would make every page reload its data.
     const keepUser = (next) => {
+      // Another tab signed in as someone else: this browser holds one sign-in at a time
+      if (personId.current && personId.current !== next.id) setProfile(getCachedProfile(next.id));
       personId.current = next.id;
       setUser((prev) => (prev?.id === next.id ? prev : next));
     };
@@ -45,8 +49,22 @@ export const AuthProvider = ({ children }) => {
         }, 0);
       }
 
+      // Back after slow or no internet: load again what could not be loaded
+      if (event === 'TOKEN_REFRESHED' && session?.user && (renewalDue.current || !personId.current)) {
+        renewalDue.current = false;
+        keepUser(session.user);
+        setTimeout(() => {
+          if (!mounted) return;
+          // New objects make the open page reload its data
+          setUser(session.user);
+          setProfile((prev) => prev && { ...prev });
+          loadProfile(session.user.id);
+        }, 0);
+      }
+
       if (event === 'SIGNED_OUT') {
         personId.current = null;
+        renewalDue.current = false;
         if (!leaving.current) toast.error('Your sign-in has ended. Please sign in again.', { id: 'auth', duration: 8000 });
         setCachedProfile(null);
         setUser(null);
@@ -65,11 +83,14 @@ export const AuthProvider = ({ children }) => {
         const { data: { session } } = await Promise.race([sessionPromise, timeoutPromise]);
         clearTimeout(timeoutId);
 
-        if (session?.user && mounted) {
-          keepUser(session.user);
-          const request = loadProfile(session.user.id);
+        // No answer yet is not the same as signed out: keep the person in while their sign-in is saved
+        const person = session?.user || savedUser();
+        if (person && mounted) {
+          renewalDue.current = !session?.user;
+          keepUser(person);
+          const request = loadProfile(person.id);
 
-          const cached = getCachedProfile(session.user.id);
+          const cached = getCachedProfile(person.id);
           if (cached) {
             // Show the app now; the fresh profile replaces this when it arrives.
             setProfile((prev) => prev || cached);
@@ -122,12 +143,16 @@ export const AuthProvider = ({ children }) => {
   };
 
   const fetchProfile = async (userId) => {
+    const read = () => supabase.from('users').select('*').eq('id', userId).single();
     try {
-      const { data, error } = await supabase
-        .from('users')
-        .select('*')
-        .eq('id', userId)
-        .single();
+      let { data, error } = await read();
+
+      // Without a working sign-in the database shows no rows, which looks just like a deleted
+      // account. Only believe it when a request that surely carried the sign-in says the same.
+      if (error?.code === 'PGRST116') {
+        if (!await accessToken()) return;
+        ({ data, error } = await read());
+      }
 
       if (personId.current !== userId) return; // someone else signed in, or they left
 
@@ -217,13 +242,14 @@ export const AuthProvider = ({ children }) => {
 
       // Verify profile exists before saying welcome.
       // This catches accounts that were deleted from the users table but still exist in Auth.
-      const { data: profileRecord, error: profileError } = await supabase
+      const { error: profileError } = await supabase
         .from('users')
         .select('id')
         .eq('id', data.user.id)
         .single();
 
-      if (profileError || !profileRecord) {
+      // Only "no such row" means deleted; a lost connection doesn't
+      if (profileError?.code === 'PGRST116') {
         await endSignIn();
         throw new Error('Your account has been deleted. Please contact an administrator.');
       }
