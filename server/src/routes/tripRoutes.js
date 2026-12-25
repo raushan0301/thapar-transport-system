@@ -302,7 +302,7 @@ router.post('/', handle(async (req, res) => {
     }
     await db.from('approvals').insert(plan.legs.map((l) => ({
         request_id: l.request_id, approver_id: req.user.id, approver_role: 'admin', action: 'vehicle_assigned',
-        comment: `${l.leg === 'return' ? 'Return' : 'Trip'} on ${trip.trip_number}${legs.length > 1 ? ' (shared)' : ''}: ${vehicle.vehicle_number}, driver ${driver.full_name}`,
+        comment: `${l.leg === 'return' ? 'Return' : 'Trip'} on ${trip.trip_number}${Object.keys(requests).length > 1 ? ' (shared)' : ''}: ${vehicle.vehicle_number}, driver ${driver.full_name}`,
     })));
     await Promise.all([
         db.from('vehicles').update({ is_available: false, updated_at: now }).eq('id', vehicle.id),
@@ -337,8 +337,9 @@ router.post('/', handle(async (req, res) => {
 /**
  * Takes a passenger journey off a planned trip. Its request goes back to waiting for a
  * vehicle if this was its outward journey. A trip left empty is cancelled.
+ * `tell: false` when the requester is told by another message already.
  */
-const removeLeg = async (trip, leg, byUser, reason) => {
+const removeLeg = async (trip, leg, byUser, reason, { tell = true } = {}) => {
     await db.from('trip_legs').update({ status: 'cancelled' }).eq('id', leg.id).eq('status', 'planned');
     await db.from('trip_stops').delete().eq('leg_id', leg.id);
     const { data: request } = await db.from('transport_requests').select('id, request_number, user_id, current_status').eq('id', leg.request_id).maybeSingle();
@@ -360,7 +361,7 @@ const removeLeg = async (trip, leg, byUser, reason) => {
             }
         }
     }
-    if (request) {
+    if (request && tell) {
         await notify([{
             user_id: request.user_id,
             title: leg.leg === 'return' ? 'Return Journey Changed' : 'Vehicle Assignment Changed',
@@ -396,9 +397,12 @@ router.post('/:id/cancel', handle(async (req, res) => {
     if (!trip) return fail(res, 404, 'Trip not found');
     if (trip.status !== 'planned') return fail(res, 409, 'Only a trip that has not started can be cancelled');
     const reason = String(req.body?.reason || '').trim().slice(0, 200);
-    for (const leg of trip.legs.filter((l) => l.status === 'planned')) {
+    const planned = trip.legs.filter((l) => l.status === 'planned');
+    for (const leg of planned) {
+        // The message about the outward journey covers a return on the same trip
+        const tell = leg.leg === 'out' || !planned.some((l) => l.leg === 'out' && l.request_id === leg.request_id);
         // eslint-disable-next-line no-await-in-loop
-        await removeLeg(trip, leg, req.user.id, reason || 'trip cancelled');
+        await removeLeg(trip, leg, req.user.id, reason || 'trip cancelled', { tell });
     }
     await db.from('trips').update({ status: 'cancelled' }).eq('id', trip.id).eq('status', 'planned');
     await trips.freeIfIdle(trip.vehicle_id, trip.driver_id);
@@ -619,7 +623,7 @@ router.post('/:id/add-request', handle(async (req, res) => {
         ...moved.filter((l) => byRequest[l.request_id]).map((l) => ({
             user_id: byRequest[l.request_id].user_id,
             title: 'Pickup Time Changed',
-            message: `One more passenger joined ${trip.trip_number}. Your new pickup time for ${byRequest[l.request_id].request_number} is around ${when(pickupAt[l.id])}.`,
+            message: `One more passenger joined ${trip.trip_number}. Your new ${l.leg === 'return' ? 'return ' : ''}pickup time for ${byRequest[l.request_id].request_number} is around ${when(pickupAt[l.id])}.`,
             type: 'info',
             related_request_id: l.request_id,
         })),
@@ -697,7 +701,7 @@ router.post('/:id/start', upload.single('photo'), handle(async (req, res) => {
     const ids = requestIdsOf(trip);
     realtime.emitSharedState(trip.id, ids, 'on_the_way', 'in_progress');
     await dropJoinWishes(trip.id, trip.trip_number, 'has already left');
-    await notify(trip.legs.filter((l) => l.status === 'planned').map((l) => ({
+    await notify(trips.oneLegPerRequest(trip.legs.filter((l) => l.status === 'planned')).map((l) => ({
         user_id: l.request.user_id,
         title: 'Your Driver Has Set Off',
         message: `${trip.trip_number} has started. Open ${l.request.request_number} to see when the car reaches you.`,

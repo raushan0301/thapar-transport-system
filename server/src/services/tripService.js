@@ -48,6 +48,12 @@ const myDriver = async (userId) => {
     return data;
 };
 
+/**
+ * One leg for each request, for messages about the whole trip: someone whose outward and
+ * return are both on it has two legs, but should be told once.
+ */
+const oneLegPerRequest = (legs) => legs.filter((l, i) => legs.findIndex((x) => x.request_id === l.request_id) === i);
+
 // ─── Billing ────────────────────────────────────────────────────────────────
 
 /**
@@ -193,5 +199,5 @@ const freeIfIdle = async (vehicleId, driverId) => {
 };
 
 module.exports = {
-    ACTIVE_LEG, DONE_LEG, loadTrip, requestsInTrips, isInTrip, myDriver, splitTrip, closeFinishedRequests, freeIfIdle,
+    ACTIVE_LEG, DONE_LEG, loadTrip, requestsInTrips, isInTrip, myDriver, oneLegPerRequest, splitTrip, closeFinishedRequests, freeIfIdle,
 };

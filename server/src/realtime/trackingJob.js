@@ -10,7 +10,7 @@
  */
 const { supabaseAdmin } = require('../config/database');
 const { isTrackingOpen, liveState, tripClock } = require('../services/trackingService');
-const { requestsInTrips } = require('../services/tripService');
+const { requestsInTrips, oneLegPerRequest } = require('../services/tripService');
 const { latestPoints } = require('../services/trackingStore');
 const realtime = require('./socket');
 const logger = require('../utils/logger');
@@ -48,7 +48,7 @@ const tickSharedTrips = async (now) => {
                         message: `${t.trip_number} starts at ${time} with ${waiting.length} pickup${waiting.length === 1 ? '' : 's'}. Your location is now shared with the passengers.`,
                         type: 'info',
                     },
-                    ...waiting.map((l) => ({
+                    ...oneLegPerRequest(waiting).map((l) => ({
                         user_id: l.request.user_id,
                         title: 'Your Car Is Coming Soon',
                         message: `${l.request.request_number} is on ${t.trip_number}, starting ${time}. Open the request to watch the car.`,
