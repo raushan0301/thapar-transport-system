@@ -1,173 +1,239 @@
-# Thapar Transport Management System
+# Thapar Transport Management System (TTMS)
 
-Digital transport requisition and management system for Thapar Institute of Engineering & Technology.
+TTMS handles university vehicle requests online for Thapar Institute of Engineering & Technology, Patiala: from the first request, through the approvals and the trip itself, to the meter readings and the bill.
 
-## 🚀 Features
+**Live website:** https://thapar-transport-system.vercel.app
 
-- Digital transport request submission
-- Multi-level approval workflow
-- Role-based access control
-- Real-time notifications
-- Vehicle assignment management
-- Travel details tracking
-- Excel export functionality
-- Audit trail
+It has three parts:
 
-## 👥 User Roles
+| Part | Folder | What it is |
+| --- | --- | --- |
+| Website | `client/` | React app used by everyone |
+| Server | `server/` | Node.js and Express API: trip planning, live tracking, uploads, PDF and Excel files |
+| Driver app | `driver-app/` | Android app for drivers: the same website, plus location sharing while the phone is locked |
 
-- **User**: Submit transport requests
-- **Head**: Approve/reject department requests
-- **Admin**: Manage entire workflow, assign vehicles
-- **Authority**: (Director/Deputy Director/Dean) Approve high-level requests
-- **Registrar**: Final approval authority
+## Who uses it
 
-## 🛠️ Tech Stack
+| Role | What they do |
+| --- | --- |
+| User (faculty and staff) | Requests a vehicle, gives the driver the OTP, follows the car on the map and confirms the trip |
+| Head | Approves or rejects the requests of their department |
+| Registrar | Gives the final approval |
+| Admin (Transport Office) | Assigns vehicles and drivers, plans shared trips, sorts out problems, and manages users, departments, vehicles, drivers, rates and reports |
+| Driver | Starts and finishes trips, and records meter readings, fuel and tolls |
 
-### Frontend
-- React 18
-- Tailwind CSS
-- React Router DOM
-- Supabase Client
-- Date-fns
-- React Hot Toast
-- Lucide React (Icons)
+## How a request moves
 
-### Backend
-- Node.js
-- Express
-- Supabase (PostgreSQL)
-- Cloudinary (File Storage)
-- PDFKit (PDF Generation)
-- ExcelJS (Excel Export)
+```mermaid
+flowchart LR
+    U[User sends request] --> H[Head approves]
+    H --> R[Registrar approves]
+    R --> A[Admin assigns vehicle and driver]
+    A --> T[Trip, started with the OTP]
+    T --> C[Requester confirms]
+    C --> D[Completed and billed]
+    C -->|Problem reported| P[Admin sorts it out]
+    P --> D
+```
 
-## 📁 Project Structure
+- Requests from a Head or an Admin start at the Registrar. The Registrar's own requests go straight to vehicle assignment.
+- A rejected request can be corrected and sent again. It then goes through the approvals from the start.
+- A request can be edited until the first person has approved it.
+
+## Features
+
+**Requests**
+- Pickup and destination marked on a map, one way or with a return journey
+- Booking for a guest, and asking to join a car that is already going the same way
+- Notifications at each step
+
+**Trips**
+- One trip can carry several requests. The planner checks the route, the times and the seats, and warns when a trip on the same route is already planned.
+- The driver enters each passenger's OTP at pickup, and photographs the car meter at the start and the end.
+- A passenger can tell the driver "I'm ready" or "running late". The driver can mark a passenger as absent.
+- An expired driving licence is shown in red before a driver is assigned.
+
+**Live tracking**
+- Sharing opens 30 minutes before the trip and stops when the trip ends.
+- The requester, their Head, the Registrar, the Admin and the trip's driver can see a trip. Only the Admin sees the map with all cars.
+- The GPS distance is compared with the car meter, and a mismatch is marked.
+
+**Records**
+- **Export Data:** completed, approved, pending and all requests, and car trips, as an Excel file or a print, for any travel dates
+- **Audit Logs:** who did what and when, for every request and for the Admin's changes, with search and filters
+- Both load every record, however many there are.
+
+## How a trip is billed
+
+- The bill is the car meter distance of the whole trip × the rate per km.
+- A shared car is one trip with one bill. Each of its requests shows that bill, and reports count it once.
+- If the Admin corrects a meter reading, the billed distance follows it.
+- If no passenger travelled, the car's distance is recorded but not billed.
+- Only the rate per km is used. The other charges on the Rate Settings page are not added to a bill yet.
+
+## Built with
+
+| Part | Tools |
+| --- | --- |
+| Website | React 19, React Router 7, Tailwind CSS 3, Leaflet maps, Socket.IO client |
+| Server | Node.js, Express 4, Socket.IO, PDFKit, ExcelJS |
+| Database and sign-in | Supabase (PostgreSQL with Row Level Security, and Supabase Auth) |
+| Files and photos | Cloudinary |
+| Maps | OpenStreetMap tiles, Nominatim for place search, OSRM for roads |
+| Driver app | Capacitor 7, with Android code for background location |
+| Hosting | Vercel (website) and Render (server). Both update from the `main` branch. |
+
+## Folders
+
 ```
 thapar-transport-system/
-├── client/          # React Frontend
-└── server/          # Node.js Backend
+├── client/src/
+│   ├── pages/          one folder per role: user, head, registrar, admin, driver, auth, shared
+│   ├── components/     maps, trips, requests, driver, notifications, layout, common
+│   ├── services/       Supabase and API calls
+│   └── utils/          reports, audit events, Excel and print, helpers
+├── server/src/
+│   ├── routes/         the API, one file per area
+│   ├── services/       trip planner, tracking, uploads, PDF, Excel, audit log
+│   ├── realtime/       live updates, and the job that runs every minute
+│   └── middleware/     sign-in, roles, rate limits
+├── driver-app/         Android app
+└── database/migrations/
 ```
 
-## 🚦 Getting Started
+## Run it on your computer
 
-### Prerequisites
-- Node.js (v16 or higher)
-- npm or yarn
-- Supabase account
-- Cloudinary account
+You need Node.js 20, a Supabase project and a Cloudinary account.
 
-### Installation
+**1. Get the code**
 
-1. **Clone the repository**
 ```bash
-   git clone https://github.com/YOUR_USERNAME/thapar-transport-system.git
-   cd thapar-transport-system
+git clone https://github.com/raushan0301/thapar-transport-system.git
+cd thapar-transport-system
 ```
 
-2. **Install Frontend Dependencies**
-```bash
-   cd client
-   npm install
-```
+**2. Set up the server.** Create `server/.env`:
 
-3. **Install Backend Dependencies**
-```bash
-   cd ../server
-   npm install
-```
-
-4. **Setup Environment Variables**
-
-   **Frontend (.env in client folder):**
 ```env
-   REACT_APP_SUPABASE_URL=your_supabase_url
-   REACT_APP_SUPABASE_ANON_KEY=your_supabase_anon_key
-   REACT_APP_API_BASE_URL=http://localhost:5000/api
-   REACT_APP_CLOUDINARY_CLOUD_NAME=your_cloud_name
-   REACT_APP_CLOUDINARY_UPLOAD_PRESET=your_upload_preset
+NODE_ENV=development
+PORT=5001
+FRONTEND_URL=http://localhost:3000
+
+SUPABASE_URL=your_supabase_url
+SUPABASE_ANON_KEY=your_supabase_anon_key
+SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
+
+CLOUDINARY_CLOUD_NAME=your_cloud_name
+CLOUDINARY_API_KEY=your_api_key
+CLOUDINARY_API_SECRET=your_api_secret
 ```
 
-   **Backend (.env in server folder):**
+```bash
+cd server
+npm install
+npm run dev
+```
+
+The server is running when http://localhost:5001/api/v1/health answers.
+
+**3. Set up the website.** Create `client/.env`:
+
 ```env
-   PORT=5000
-   NODE_ENV=development
-   SUPABASE_URL=your_supabase_url
-   SUPABASE_SERVICE_KEY=your_service_role_key
-   CLOUDINARY_CLOUD_NAME=your_cloud_name
-   CLOUDINARY_API_KEY=your_api_key
-   CLOUDINARY_API_SECRET=your_api_secret
-   CORS_ORIGIN=http://localhost:3000
+REACT_APP_SUPABASE_URL=your_supabase_url
+REACT_APP_SUPABASE_ANON_KEY=your_supabase_anon_key
+REACT_APP_API_BASE_URL=http://localhost:5001/api/v1
 ```
 
-5. **Setup Database**
-   - Go to Supabase Dashboard
-   - Run the SQL scripts from `database/schema.sql`
+In a second terminal:
 
-6. **Run Development Servers**
-
-   **Terminal 1 - Frontend:**
 ```bash
-   cd client
-   npm start
+cd client
+npm install
+npm start
 ```
 
-   **Terminal 2 - Backend:**
+Open http://localhost:3000.
+
+> Never commit a `.env` file. The service role key can read and change everything in the database, so it belongs only on the server, never in `client/.env`.
+
+### Optional settings
+
+| Setting | Where | What it does | Default |
+| --- | --- | --- | --- |
+| `RATE_LIMIT_MAX_REQUESTS` | server | Requests allowed per signed-in person in one window | 300 |
+| `RATE_LIMIT_WINDOW_MS` | server | Length of that window | 15 minutes |
+| `RATE_LIMIT_NETWORK_MAX` | server | Requests allowed from one network in one window | 5000 |
+| `RATE_LIMIT_TRACKING_MAX` | server | Location uploads allowed per driver in 15 minutes | 300 |
+| `MAX_FILE_SIZE` | server | Largest upload, in bytes | 5 MB |
+| `ALLOWED_FILE_TYPES` | server | Accepted uploads, separated by commas | JPG, PNG, PDF |
+| `GEOCODER_URL`, `GEOCODER_COUNTRY` | server | Place search service and country | Nominatim, `in` |
+| `ROUTER_URL` | server | Road distance service | OSRM |
+| `TRACKING_JOB` | server | `off` stops the job that runs every minute | on |
+| `LOG_LEVEL` | server | How much the server writes to its log | `info` |
+| `REACT_APP_MAP_TILES`, `REACT_APP_MAP_ATTRIBUTION` | client | Map pictures and their credit line | OpenStreetMap |
+
+## Database
+
+The changes are in `database/migrations`. The numbered files (`001` to `015`) are run in order, and each one says at the top what it does. The files without a number are older fixes.
+
+The first tables (such as `users`, `transport_requests` and `approvals`) were made directly in Supabase, so these files alone can't build an empty database. For a new copy, first take the structure from the existing one:
+
 ```bash
-   cd server
-   npm run dev
+pg_dump --schema-only --no-owner --schema=public "your_connection_string" > schema.sql
 ```
 
-7. **Access Application**
-   - Frontend: http://localhost:3000
-   - Backend: http://localhost:5000
+Main tables:
 
-## 📊 Database Schema
+| Table | What it holds |
+| --- | --- |
+| `users`, `departments` | People, their roles, and the head of each department |
+| `transport_requests`, `approvals` | Requests and every decision on them |
+| `trips`, `trip_legs`, `trip_stops` | Car trips, who rides in them, and where they stop |
+| `trip_expenses`, `trip_otps` | Fuel, tolls and the trip OTPs |
+| `trip_locations` | GPS points of the trips |
+| `vehicles`, `drivers`, `rate_settings` | Cars, drivers and rates |
+| `notifications`, `attachments`, `audit_logs` | Messages, uploaded files and the audit log |
 
-- `users` - User profiles and roles
-- `transport_requests` - Transport requisition forms
-- `approvals` - Approval history and audit trail
-- `vehicles` - Vehicle master data
-- `travel_details` - Post-travel information
-- `notifications` - In-app notifications
-- `predefined_heads` - Department heads list
-- `rate_settings` - Transport rate configuration
-- `attachments` - File uploads
-- `audit_logs` - System audit trail
+## API
 
-## 🔐 Security Features
+All addresses start with `/api/v1`. Everything except `/health`, `/public` and signing up needs a signed-in user.
 
-- Row Level Security (RLS) in Supabase
-- JWT-based authentication
-- Role-based access control
-- Input validation and sanitization
-- Secure file uploads
-- Audit logging
+| Address | For |
+| --- | --- |
+| `/public` | Totals on the home page |
+| `/users` | Creating and deleting accounts |
+| `/requests` | Confirming a trip or reporting a problem, approvals and expenses of a request |
+| `/trips` | Planning, starting, running and finishing trips |
+| `/driver` | Trips assigned to one request only |
+| `/tracking` | Location updates, live trips and the fleet map |
+| `/maps` | Place search and routes |
+| `/upload`, `/export`, `/analytics` | Files, PDF and Excel files, totals for the dashboards |
 
-## 📝 Workflow
+## Security
 
-1. User submits transport request
-2. Head approves/rejects
-3. Admin reviews and routes to authority (if needed)
-4. Authority approves/rejects
-5. Admin forwards to Registrar
-6. Registrar gives final approval
-7. Admin assigns vehicle
-8. Post-travel: Admin fills travel details
-9. Request closed
+- The database checks every read and change with Row Level Security, so the rules hold even outside the website.
+- The server checks the sign-in and the role on every protected address, and limits how many requests one person can make.
+- The driver app's key can only send locations and read that driver's own schedule. It lasts 14 days.
+- Audit log entries can't be changed or deleted from the website.
 
-## 🤝 Contributing
+## Driver app
 
-This is a university project. For contributions, please contact the development team.
+Drivers download the app from the [Driver App page](https://thapar-transport-system.vercel.app/driver-app). It opens the live website, so website changes reach drivers without a new version.
 
-## 📄 License
+Building the app and its signing key are explained in [driver-app/README.md](driver-app/README.md).
 
-This project is for educational purposes only.
+## Check before you push
 
-## 👨‍💻 Developer
+```bash
+cd client
+npx eslint src --ext js,jsx --max-warnings 0
+npm run build
+```
 
-Developed for Thapar Institute of Engineering & Technology
+There are no automated tests in the repository yet.
 
----
+## Developer
 
-**Status**: 🚧 In Development
+Designed and built by **Raushan Raj**, Computer Science & Engineering Department, Thapar Institute of Engineering & Technology, Patiala.
 
-**Last Updated**: November 2025
+This is a university project, made for educational purposes.
