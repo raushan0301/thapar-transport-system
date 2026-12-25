@@ -5,6 +5,8 @@
 //   travel_completed  --requester reports problem->    trip_disputed
 //   trip_disputed     --admin sorts it out-------->    completed   (driver and vehicle freed)
 
+const { logEvent } = require('../services/auditLog');
+
 const notify = (db, rows) => (rows.length ? db.from('notifications').insert(rows) : Promise.resolve());
 
 const usersWithRole = async (db, role) => {
@@ -110,6 +112,7 @@ const disputeTrip = async (db, trip, note) => {
     if (error) throw error;
     if (!data) return null;
 
+    await logEvent(db, 'problem_reported', 'transport_request', data.id, { request_ids: [data.id], note });
     const admins = await usersWithRole(db, 'admin');
     await notify(db, admins.map((id) => ({
         user_id: id,

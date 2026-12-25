@@ -36,6 +36,7 @@ const store = require('../services/trackingStore');
 const { summarise, meterMismatch } = require('../services/trackingService');
 const realtime = require('../realtime/socket');
 const logger = require('../utils/logger');
+const { logEvent } = require('../services/auditLog');
 
 const db = supabaseAdmin;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -391,7 +392,11 @@ router.post('/:id/remove-leg', handle(async (req, res) => {
     if (!trip) return fail(res, 404, 'Trip not found');
     const leg = trip.legs.find((l) => l.id === req.body?.leg_id);
     if (!leg || leg.status !== 'planned') return fail(res, 409, 'Only a passenger not picked up yet can be taken off');
-    await removeLeg(trip, leg, req.user.id, String(req.body?.reason || '').trim().slice(0, 200));
+    const reason = String(req.body?.reason || '').trim().slice(0, 200);
+    await removeLeg(trip, leg, req.user.id, reason);
+    await logEvent(db, 'taken_off_trip', 'trip', trip.id, {
+        trip_number: trip.trip_number, request_ids: [leg.request_id], leg: leg.leg, by: req.profile.full_name || 'Admin', reason: reason || null,
+    });
     realtime.emitStops(trip.id, trip.legs.map((l) => l.request_id));
     res.json({ success: true, message: 'Taken off the trip' });
 }));
@@ -412,6 +417,9 @@ router.post('/:id/cancel', handle(async (req, res) => {
     await db.from('trips').update({ status: 'cancelled' }).eq('id', trip.id).eq('status', 'planned');
     await trips.freeIfIdle(trip.vehicle_id, trip.driver_id);
     await dropJoinWishes(trip.id, trip.trip_number, 'was cancelled');
+    await logEvent(db, 'trip_cancelled', 'trip', trip.id, {
+        trip_number: trip.trip_number, request_ids: [...new Set(planned.map((l) => l.request_id))], by: req.profile.full_name || 'Admin', reason: reason || null,
+    });
     if (trip.driver?.user_id) {
         await notify([{ user_id: trip.driver.user_id, title: 'Trip Cancelled', message: `${trip.trip_number} has been cancelled by the Transport Office.`, type: 'info' }]);
     }

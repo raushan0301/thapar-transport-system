@@ -34,6 +34,7 @@ export const STATUS_LABELS = {
   completed: 'Completed',
   closed: 'Closed',
   rejected: 'Rejected',
+  cancelled: 'Cancelled',
 };
 
 // Vehicle Types

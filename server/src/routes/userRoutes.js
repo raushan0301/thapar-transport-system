@@ -4,6 +4,7 @@ const { supabaseAdmin } = require('../config/database');
 const { optionalAuth, verifyToken } = require('../middleware/auth');
 const { checkRole } = require('../middleware/roleCheck');
 const logger = require('../utils/logger');
+const { logEvent } = require('../services/auditLog');
 
 // The same rules as the database, checked before a login is created
 const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
@@ -149,6 +150,13 @@ router.post('/', optionalAuth, async (req, res) => {
             });
         }
 
+        // The database records an Admin's other changes itself; it can't see who asked for this one
+        if (isAdminCaller) {
+            await logEvent(supabaseAdmin, 'admin_change', 'users', authUser.id, {
+                table: 'users', op: authData?.user ? 'INSERT' : 'REPLACE', name: full_name, role, by: req.profile.full_name || 'Admin',
+            });
+        }
+
         return res.status(201).json({
             success: true,
             message: 'User synchronized successfully',
@@ -172,6 +180,8 @@ router.delete('/:id', verifyToken, checkRole(['admin']), async (req, res) => {
     }
 
     try {
+        const { data: person } = await supabaseAdmin.from('users').select('full_name').eq('id', id).maybeSingle();
+
         // Step 1: Delete from Supabase Auth (this also cascades to users table if FK is set,
         // but we do it explicitly to be safe)
         const { error: authError } = await supabaseAdmin.auth.admin.deleteUser(id);
@@ -189,6 +199,10 @@ router.delete('/:id', verifyToken, checkRole(['admin']), async (req, res) => {
         if (dbError) {
             // Auth user already deleted; log warning but don't fail
         }
+
+        await logEvent(supabaseAdmin, 'admin_change', 'users', id, {
+            table: 'users', op: 'DELETE', name: person?.full_name || null, by: req.profile.full_name || 'Admin',
+        });
 
         return res.json({ success: true, message: 'User deleted successfully' });
     } catch (err) {
