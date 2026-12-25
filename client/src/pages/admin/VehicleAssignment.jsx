@@ -1,5 +1,6 @@
 /* eslint-disable */
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Button from '../../components/common/Button';
 
@@ -32,6 +33,9 @@ const VehicleAssignment = () => {
   const [rejecting, setRejecting] = useState(false);
   const [openData, setOpenData] = useState(null);
   const [planKeys, setPlanKeys] = useState(null);
+  const [loaded, setLoaded] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const wantedId = searchParams.get('request');
 
   // Admin can still turn a request down here, e.g. when no vehicle is free
   const handleReject = async () => {
@@ -146,6 +150,7 @@ const VehicleAssignment = () => {
       setRequests(requestsData || []);
       setVehicles(vehiclesData || []);
       setDrivers(driversData || []);
+      setLoaded(true);
       // Shared trips and returns (never blocks the page)
       fetchOpenJourneys().then(setOpenData).catch((err) => {
         setOpenData(null);
@@ -164,6 +169,18 @@ const VehicleAssignment = () => {
     setSelectedDriver('');
     setShowModal(true);
   };
+
+  // "Assign Vehicle" on a request page lands here with ?request=<id>: open that request's form
+  useEffect(() => {
+    if (!wantedId || !loaded) return;
+    const request = requests.find((req) => req.id === wantedId);
+    const isReturn = request?.journey === 'return';
+    if (isReturn && !openData) return; // the trip planner needs the open journeys first
+    setSearchParams({}, { replace: true }); // once only, so a refresh doesn't open it again
+    if (!request) toast.error('This request is no longer waiting for a vehicle');
+    else if (isReturn) setPlanKeys([`${request.id}:out`]);
+    else handleAssignClick(request);
+  }, [wantedId, loaded, requests, openData]);
 
   const handleAssignVehicle = async () => {
     if (!selectedVehicle) {

@@ -12,6 +12,7 @@ import toast from 'react-hot-toast';
 import RequestActions from '../../components/requests/RequestActions';
 import TripReview from '../../components/requests/TripReview';
 import TripProblemCard from '../../components/requests/TripProblemCard';
+import AssignVehicleCard from '../../components/requests/AssignVehicleCard';
 import JourneyCard from '../../components/requests/JourneyCard';
 import TripOtpCard from '../../components/requests/TripOtpCard';
 import TripMapSection from '../../components/maps/TripMapSection';
@@ -158,6 +159,9 @@ const RequestDetails = () => {
 
         {/* The requester confirms the trip once the driver has finished it */}
         <TripReview request={request} userId={user?.id} onDone={fetchRequestDetails} />
+
+        {/* The Admin gives an approved request its vehicle */}
+        <AssignVehicleCard request={request} role={profile?.role} />
 
         {/* The Admin settles a problem the requester reported */}
         <TripProblemCard request={request} role={profile?.role} onDone={fetchRequestDetails} />
