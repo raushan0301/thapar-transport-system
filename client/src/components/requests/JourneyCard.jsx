@@ -9,8 +9,8 @@ import { sendReturnStatus, fetchReturnHistory, fetchSharedTrip, fetchJoinWish, I
 /**
  * On a request page: the journey (one way or return, sharing), and once the Transport
  * Office has planned it, each journey's trip with this passenger's own pickup and drop.
- * Before a return pickup the requester can say "Running late", and "Ready" once the
- * outward journey is done. Everything they told the driver is listed under it.
+ * Before a return pickup the requester can say "Ready" or "Running late" at any time, since
+ * trips often run off the plan. Everything they told the driver is listed under it.
  * After a trip, a short note on how the km were shared (no other names).
  * If the requester asked to join a car already going, where that stands.
  */
@@ -71,9 +71,6 @@ const JourneyCard = ({ request, userId }) => {
   if (!isReturn && request.share_ok !== false && !legs.length && !wish) return null;
 
   const returnLeg = legs.find((l) => l.leg === 'return' && l.status === 'planned' && ['planned', 'in_progress'].includes(l.trip?.status));
-  // Said before the outward journey, the driver would take "ready" for the wrong pickup
-  const outward = legs.find((l) => l.leg === 'out');
-  const outwardDone = !outward || outward.status === 'dropped';
 
   const tell = async (status) => {
     const minutes = status === 'late' ? Number(late) : undefined;
@@ -160,19 +157,16 @@ const JourneyCard = ({ request, userId }) => {
       {mine && returnLeg && (
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3">
           <span className="text-sm font-semibold text-gray-800 mr-1">Return pickup:</span>
-          {outwardDone && (
-            <button onClick={() => tell('ready')} disabled={!!busy}
-              className="px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-bold flex items-center gap-1.5">
-              {busy === 'ready' ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}I'm ready
-            </button>
-          )}
+          <button onClick={() => tell('ready')} disabled={!!busy}
+            className="px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-bold flex items-center gap-1.5">
+            {busy === 'ready' ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}I'm ready
+          </button>
           <input type="number" min="5" max="600" value={late} onChange={(e) => setLate(e.target.value)} placeholder="Minutes"
             className="w-24 px-3 py-2 border border-gray-300 rounded-lg text-sm" />
           <button onClick={() => tell('late')} disabled={!!busy}
             className="px-3 py-2 rounded-lg border border-amber-400 text-amber-800 text-sm font-bold flex items-center gap-1.5">
             {busy === 'late' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Timer className="w-4 h-4" />}Running late
           </button>
-          {!outwardDone && <p className="w-full text-xs text-gray-500">"I'm ready" shows here once your outward journey is done.</p>}
         </div>
       )}
       {mine && told.length > 0 && (

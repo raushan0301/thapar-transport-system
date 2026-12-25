@@ -948,8 +948,11 @@ router.post('/return-status', handle(async (req, res) => {
         .eq('request_id', requestId).eq('leg', 'return').eq('status', 'planned').maybeSingle();
     if (!leg || !['planned', 'in_progress'].includes(leg.trip?.status)) return fail(res, 409, 'Your return has no car arranged yet');
 
+    // Tapped early, or the drop was not marked: the driver must not take it for the outward pickup
+    const { data: out } = await db.from('trip_legs').select('status').eq('request_id', requestId).eq('leg', 'out').neq('status', 'cancelled').maybeSingle();
+    const early = ['planned', 'aboard'].includes(out?.status);
     const text = status === 'ready'
-        ? `${request.request_number} is ready for the return pickup.`
+        ? `${request.request_number} is ready for the return pickup.${early ? ' Their outward journey is not marked as finished yet.' : ''}`
         : `${request.request_number} will be about ${minutes} minutes late for the return pickup.`;
     // Saved before anything is sent; a problem here must not stop the driver being told
     let history;
