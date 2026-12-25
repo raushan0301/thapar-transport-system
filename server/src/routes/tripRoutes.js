@@ -897,6 +897,8 @@ router.post('/:id/finish', upload.single('photo'), handle(async (req, res) => {
 
 // ─── Requester ──────────────────────────────────────────────────────────────
 
+const REPEAT_MIN = 10; // the same return message is not sent again within this time
+
 router.post('/return-status', handle(async (req, res) => {
     const { request_id: requestId, status } = req.body || {};
     const minutes = Math.round(Number(req.body?.minutes) || 0);
@@ -914,7 +916,20 @@ router.post('/return-status', handle(async (req, res) => {
         ? `${request.request_number} is ready for the return pickup.`
         : `${request.request_number} will be about ${minutes} minutes late for the return pickup.`;
     const rows = [];
-    if (leg.trip.driver?.user_id) rows.push({ user_id: leg.trip.driver.user_id, title: status === 'ready' ? 'Passenger Ready' : 'Passenger Running Late', message: `${leg.trip.trip_number}: ${text}`, type: 'info' });
+    const driverUser = leg.trip.driver?.user_id;
+    if (driverUser) {
+        const message = `${leg.trip.trip_number}: ${text}`;
+        // Tapped again with nothing new to say: the driver has this message already
+        const { data: last } = await db.from('notifications').select('message')
+            .eq('user_id', driverUser).in('title', ['Passenger Ready', 'Passenger Running Late'])
+            .like('message', `${leg.trip.trip_number}: ${request.request_number} %`)
+            .gte('created_at', new Date(Date.now() - REPEAT_MIN * 60000).toISOString())
+            .order('created_at', { ascending: false }).limit(1).maybeSingle();
+        if (last?.message === message) {
+            return res.json({ success: true, message: 'The driver has already been told', admin_alerted: false });
+        }
+        rows.push({ user_id: driverUser, title: status === 'ready' ? 'Passenger Ready' : 'Passenger Running Late', message, type: 'info' });
+    }
 
     // Late on a shared car: the office may want to split it
     const { count: others } = await db.from('trip_legs').select('id', { count: 'exact', head: true })
