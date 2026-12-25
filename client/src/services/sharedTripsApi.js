@@ -19,7 +19,8 @@ export const addRequestToTrip = (tripId, requestId, tripType) => send('POST', `/
 export const fetchSharedTrip = (tripId) => send('GET', `/trips/${tripId}`).then((d) => d.trip);
 
 // ── Driver ─────────────────────────────────────────────────────────────────
-export const fetchMySharedTrips = () => send('GET', '/trips/mine').then((d) => d.trips || []);
+// { trips, cancelled }
+export const fetchMySharedTrips = () => send('GET', '/trips/mine');
 export const startSharedTrip = (tripId, { openingMeter, photo }) =>
   send('POST', `/trips/${tripId}/start`, { opening_meter: openingMeter, photo })
     .then((d) => { tripChanged(); return d; });

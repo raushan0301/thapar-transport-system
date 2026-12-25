@@ -165,7 +165,7 @@ const SharedTripCard = ({ trip, onChanged }) => {
         )}
         {trip.status === 'completed' && (
           <div className="space-y-3">
-            <p className="text-sm text-gray-600">Finished: {trip.meter_km} km on the meter. Sent to the passengers to confirm.</p>
+            <p className="text-sm text-gray-600">Finished: {trip.meter_km} km on the meter.</p>
             {trip.expenses?.length > 0 && (
               <>
                 <p className="text-sm font-bold text-gray-900">Fuel &amp; charges: {money(billTotal(trip.expenses))}</p>

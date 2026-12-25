@@ -759,12 +759,16 @@ router.get('/mine', handle(async (req, res) => {
         .or(`status.in.(planned,in_progress),and(status.eq.completed,ended_at.gte.${new Date(Date.now() - 7 * 86400000).toISOString()})`)
         .order('trip_date').order('start_time');
     if (error) throw error;
-    const [loaded, { data: expenses }] = await Promise.all([
+    const [loaded, { data: expenses }, { data: cancelled }] = await Promise.all([
         Promise.all(data.map((t) => trips.loadTrip(t.id))),
         data.length ? db.from('trip_expenses').select('*').in('trip_id', data.map((t) => t.id)).order('created_at') : { data: [] },
+        // Cancelled by the office in the last month: only to show that they are off
+        db.from('trips').select('id, trip_number, trip_date, start_time, vehicle:vehicles(vehicle_number)')
+            .eq('driver_id', me.id).eq('status', 'cancelled').gte('updated_at', new Date(Date.now() - 30 * 86400000).toISOString()),
     ]);
     res.json({
         success: true,
+        cancelled: cancelled || [],
         trips: loaded.filter(Boolean).map((t) => ({ ...driverView(t), expenses: (expenses || []).filter((e) => e.trip_id === t.id) })),
     });
 }));

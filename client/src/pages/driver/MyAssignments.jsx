@@ -4,13 +4,14 @@ import Loader from '../../components/common/Loader';
 import {
   Search, MapPin, Calendar, Clock, CheckCircle2,
   AlertCircle, RefreshCcw, Navigation,
-  Users, BadgeCheck, ClipboardList
+  Users, BadgeCheck, ClipboardList, Route, XCircle, ChevronDown
 } from 'lucide-react';
 import useDriverTrips from '../../utils/useDriverTrips';
 import { guestOf } from '../../utils/driverLog';
+import { orderDriverTrips } from '../../utils/driverTripOrder';
 import DriverTripModal from '../../components/driver/DriverTripModal';
 import CallLink from '../../components/driver/CallLink';
-import SharedTripList from '../../components/driver/SharedTripList';
+import SharedTripCard from '../../components/driver/SharedTripCard';
 import TripsNotLoaded from '../../components/driver/TripsNotLoaded';
 
 const fmtDate = (d) => {
@@ -26,6 +27,9 @@ const StatusBadge = ({ status }) => {
     travel_completed: { label: 'Awaiting Requester', cls: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
     trip_disputed:    { label: 'Under Office Review', cls: 'bg-red-50 text-red-700 border-red-200', dot: 'bg-red-500' },
     completed:        { label: 'Completed', cls: 'bg-green-50 text-green-700 border-green-200', dot: 'bg-green-500' },
+    cancelled:        { label: 'Cancelled', cls: 'bg-red-50 text-red-700 border-red-200', dot: 'bg-red-500' },
+    rejected:         { label: 'Rejected', cls: 'bg-red-50 text-red-700 border-red-200', dot: 'bg-red-500' },
+    not_yours:        { label: 'No Longer Yours', cls: 'bg-gray-100 text-gray-600 border-gray-200', dot: 'bg-gray-400' },
   };
   const c = cfg[status] || { label: status?.replace(/_/g, ' ') || 'Unknown', cls: 'bg-gray-100 text-gray-600 border-gray-200', dot: 'bg-gray-400' };
   return (
@@ -36,120 +40,151 @@ const StatusBadge = ({ status }) => {
   );
 };
 
-const TripCard = ({ trip, idx, setShowCompletionForm }) => {
-  const isActive = ['vehicle_assigned', 'in_progress'].includes(trip.current_status);
-  const isReview = ['travel_completed', 'trip_disputed'].includes(trip.current_status);
-  const isDone   = trip.current_status === 'completed';
+// group: see orderDriverTrips. cars: the finished planned trips this request rode on
+const TripCard = ({ trip, group, cars, setShowCompletionForm }) => {
+  const isActive = group === 'active';
+  const isReview = group === 'review';
+  const isDone   = group === 'done';
+  const isOff    = group === 'off';
+  const [showCars, setShowCars] = useState(false);
   const requester = trip.user || {};
   const guest = guestOf(trip.purpose);
 
   return (
-    <div
-      className={`bg-white rounded-2xl border overflow-hidden transition-shadow hover:shadow-md ${isActive ? 'border-blue-200 shadow-sm' : 'border-gray-200 shadow-sm'}`}
-      style={{ animation: `slideUp 0.35s ease-out ${idx * 50}ms both` }}
-    >
-      {/* Status stripe */}
-      <div className={`h-0.5 ${isActive ? 'bg-blue-500' : isReview ? 'bg-amber-400' : 'bg-green-400'}`} />
+    <div className="space-y-3">
+      <div className={`bg-white rounded-2xl border overflow-hidden transition-shadow hover:shadow-md ${isActive ? 'border-blue-200 shadow-sm' : 'border-gray-200 shadow-sm'}`}>
+        {/* Status stripe */}
+        <div className={`h-0.5 ${isActive ? 'bg-blue-500' : isReview ? 'bg-amber-400' : isOff ? 'bg-gray-300' : 'bg-green-400'}`} />
 
-      <div className="p-5">
-        {/* Row 1: request # + status */}
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <div className="flex items-center gap-2.5">
-            <Navigation className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-blue-600' : isReview ? 'text-amber-500' : 'text-green-600'}`} strokeWidth={1.8} />
+        <div className="p-5">
+          {/* Row 1: request # + status */}
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2.5">
+              <Navigation className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-blue-600' : isReview ? 'text-amber-500' : isOff ? 'text-gray-400' : 'text-green-600'}`} strokeWidth={1.8} />
+              <div>
+                <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">
+                  {trip.is_reconstructed ? 'Ref ID' : 'Request #'}
+                </p>
+                <p className="font-mono font-black text-gray-900 text-sm leading-tight">
+                  {trip.is_reconstructed ? `REF-${trip.id?.substring(0, 6).toUpperCase()}` : (trip.request_number || '—')}
+                </p>
+                {cars.length > 0 && <p className="text-xs text-gray-500 mt-0.5">on {cars.map((c) => c.trip_number).join(' and ')}</p>}
+              </div>
+            </div>
+            <StatusBadge status={isOff && !['cancelled', 'rejected'].includes(trip.current_status) ? 'not_yours' : trip.current_status} />
+          </div>
+
+          {/* Row 2: info grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3 mb-4 pb-4 border-b border-gray-100">
             <div>
-              <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">
-                {trip.is_reconstructed ? 'Ref ID' : 'Request #'}
-              </p>
-              <p className="font-mono font-black text-gray-900 text-sm leading-tight">
-                {trip.is_reconstructed ? `REF-${trip.id?.substring(0, 6).toUpperCase()}` : (trip.request_number || '—')}
-              </p>
+              <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Destination</p>
+              <div className="flex items-center gap-1">
+                <MapPin className="w-3 h-3 text-gray-400 flex-shrink-0" strokeWidth={1.8} />
+                <p className="text-sm font-bold text-gray-900 truncate">{trip.place_of_visit || '—'}</p>
+              </div>
+            </div>
+            <div>
+              <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Date</p>
+              <div className="flex items-center gap-1">
+                <Calendar className="w-3 h-3 text-gray-400 flex-shrink-0" strokeWidth={1.8} />
+                <p className="text-sm font-bold text-gray-900">{fmtDate(trip.date_of_visit)}</p>
+              </div>
+            </div>
+            <div>
+              <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Time</p>
+              <div className="flex items-center gap-1">
+                <Clock className="w-3 h-3 text-gray-400 flex-shrink-0" strokeWidth={1.8} />
+                <p className="text-sm font-bold text-gray-900">{trip.time_of_visit || '—'}</p>
+              </div>
+            </div>
+            <div>
+              <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Passengers</p>
+              <div className="flex items-center gap-1">
+                <Users className="w-3 h-3 text-gray-400 flex-shrink-0" strokeWidth={1.8} />
+                <p className="text-sm font-bold text-gray-900">
+                  {trip.number_of_persons ? `${trip.number_of_persons} person${trip.number_of_persons > 1 ? 's' : ''}` : '—'}
+                </p>
+              </div>
             </div>
           </div>
-          <StatusBadge status={trip.current_status} />
-        </div>
 
-        {/* Row 2: info grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3 mb-4 pb-4 border-b border-gray-100">
-          <div>
-            <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Destination</p>
-            <div className="flex items-center gap-1">
-              <MapPin className="w-3 h-3 text-gray-400 flex-shrink-0" strokeWidth={1.8} />
-              <p className="text-sm font-bold text-gray-900 truncate">{trip.place_of_visit || '—'}</p>
+          {/* Row 3: Requester */}
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
+              <span className="text-xs font-black text-gray-600">
+                {requester.full_name?.charAt(0)?.toUpperCase() || '?'}
+              </span>
             </div>
-          </div>
-          <div>
-            <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Date</p>
-            <div className="flex items-center gap-1">
-              <Calendar className="w-3 h-3 text-gray-400 flex-shrink-0" strokeWidth={1.8} />
-              <p className="text-sm font-bold text-gray-900">{fmtDate(trip.date_of_visit)}</p>
-            </div>
-          </div>
-          <div>
-            <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Time</p>
-            <div className="flex items-center gap-1">
-              <Clock className="w-3 h-3 text-gray-400 flex-shrink-0" strokeWidth={1.8} />
-              <p className="text-sm font-bold text-gray-900">{trip.time_of_visit || '—'}</p>
-            </div>
-          </div>
-          <div>
-            <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Passengers</p>
-            <div className="flex items-center gap-1">
-              <Users className="w-3 h-3 text-gray-400 flex-shrink-0" strokeWidth={1.8} />
-              <p className="text-sm font-bold text-gray-900">
-                {trip.number_of_persons ? `${trip.number_of_persons} person${trip.number_of_persons > 1 ? 's' : ''}` : '—'}
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-gray-900 truncate">{requester.full_name || 'Unknown requester'}</p>
+              <p className="text-xs text-gray-500">
+                {requester.department || trip.department || '—'}
               </p>
+              {guest && <p className="text-sm font-semibold text-indigo-700 mt-0.5">Guest: {guest.name}</p>}
+              <div className="flex flex-wrap gap-x-4 mt-0.5">
+                <CallLink label={requester.full_name || 'requester'} phone={requester.phone} />
+                {guest && <CallLink label="guest" phone={guest.phone} />}
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Row 3: Requester */}
-        <div className="flex items-center gap-3 mb-4">
-          <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
-            <span className="text-xs font-black text-gray-600">
-              {requester.full_name?.charAt(0)?.toUpperCase() || '?'}
-            </span>
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm font-bold text-gray-900 truncate">{requester.full_name || 'Unknown requester'}</p>
-            <p className="text-xs text-gray-500">
-              {requester.department || trip.department || '—'}
-            </p>
-            {guest && <p className="text-sm font-semibold text-indigo-700 mt-0.5">Guest: {guest.name}</p>}
-            <div className="flex flex-wrap gap-x-4 mt-0.5">
-              <CallLink label={requester.full_name || 'requester'} phone={requester.phone} />
-              {guest && <CallLink label="guest" phone={guest.phone} />}
+          {/* Row 4: Action */}
+          {isActive && (
+            <button
+              onClick={() => setShowCompletionForm(trip)}
+              className="w-full flex items-center justify-center gap-2 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold transition-colors shadow-sm"
+            >
+              <BadgeCheck className="w-4 h-4" />
+              {trip.current_status === 'in_progress' ? 'Fuel, Charges & Finish Trip' : 'Start Trip (OTP)'}
+            </button>
+          )}
+          {isReview && (
+            <div className="flex items-center gap-2 px-4 py-2.5 bg-amber-50 border border-amber-200 rounded-xl">
+              <Clock className="w-4 h-4 text-amber-500 flex-shrink-0" />
+              <span className="text-xs font-bold text-amber-700">
+                {trip.current_status === 'trip_disputed' ? 'The Transport Office is checking this trip' : 'Your work is done. Waiting for the requester to confirm'}
+              </span>
             </div>
-          </div>
+          )}
+          {isDone && (
+            <div className="flex items-center gap-2 px-4 py-2.5 bg-green-50 border border-green-200 rounded-xl">
+              <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0" />
+              <span className="text-xs font-bold text-green-700">Trip Finalized & Completed</span>
+            </div>
+          )}
+          {isOff && (
+            <div className="flex items-center gap-2 px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl">
+              <XCircle className="w-4 h-4 text-gray-400 flex-shrink-0" />
+              <span className="text-xs font-bold text-gray-600">You do not have to drive this trip</span>
+            </div>
+          )}
+          {cars.length > 0 && (
+            <button onClick={() => setShowCars(!showCars)} aria-expanded={showCars}
+              className="mt-3 w-full flex items-center justify-center gap-1.5 py-2 text-sm font-bold text-blue-600 hover:text-blue-800">
+              <Route className="w-4 h-4 shrink-0" />
+              {showCars ? 'Hide' : 'Show'} stops, meter and bills
+              <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${showCars ? 'rotate-180' : ''}`} />
+            </button>
+          )}
         </div>
-
-        {/* Row 4: Action */}
-        {isActive && (
-          <button
-            onClick={() => setShowCompletionForm(trip)}
-            className="w-full flex items-center justify-center gap-2 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold transition-colors shadow-sm"
-          >
-            <BadgeCheck className="w-4 h-4" />
-            {trip.current_status === 'in_progress' ? 'Fuel, Charges & Finish Trip' : 'Start Trip (OTP)'}
-          </button>
-        )}
-        {isReview && (
-          <div className="flex items-center gap-2 px-4 py-2.5 bg-amber-50 border border-amber-200 rounded-xl">
-            <Clock className="w-4 h-4 text-amber-500 flex-shrink-0" />
-            <span className="text-xs font-bold text-amber-700">
-              {trip.current_status === 'trip_disputed' ? 'The Transport Office is checking this trip' : 'Your work is done. Waiting for the requester to confirm'}
-            </span>
-          </div>
-        )}
-        {isDone && (
-          <div className="flex items-center gap-2 px-4 py-2.5 bg-green-50 border border-green-200 rounded-xl">
-            <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0" />
-            <span className="text-xs font-bold text-green-700">Trip Finalized & Completed</span>
-          </div>
-        )}
       </div>
+      {showCars && cars.map((c) => <SharedTripCard key={c.id} trip={c} />)}
     </div>
   );
 };
+
+/** A planned trip the Transport Office cancelled before it started. */
+const CancelledTripCard = ({ trip }) => (
+  <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+    <div className="flex items-center justify-between gap-3">
+      <p className="font-mono font-black text-gray-900 text-sm">{trip.trip_number}</p>
+      <StatusBadge status="cancelled" />
+    </div>
+    <p className="text-sm text-gray-600 mt-2">
+      {fmtDate(trip.trip_date)} · {trip.start_time?.slice(0, 5)}{trip.vehicle ? ` · ${trip.vehicle.vehicle_number}` : ''}. The Transport Office cancelled this trip.
+    </p>
+  </div>
+);
 
 const MyAssignments = () => {
   const { data, loading, refresh, reload } = useDriverTrips();
@@ -158,33 +193,19 @@ const MyAssignments = () => {
   const [selectedTripForCompletion, setSelectedTripForCompletion] = useState(null);
 
   const driverRecord = data?.driver;
-  // Requests on a shared trip (or with a return) are run from the trip's stop list above
-  const assignments = (data?.trips || []).filter((t) => !(t.in_shared_trip && ['vehicle_assigned', 'in_progress'].includes(t.current_status)));
+  const { current, earlier } = orderDriverTrips(data || {});
+  const all = [...current, ...earlier];
+  // Trips with a stop list that could not be loaded, so they are missing from this page
+  const carTripMissing = data && !data.carTrips && data.trips.some((t) => t.in_shared_trip && ['vehicle_assigned', 'in_progress'].includes(t.current_status));
 
-  // Cars' trips with their stops; ones finished in the last week stay, with their bills
-  const carTrips = data?.carTrips || [];
-  const activeCars = carTrips.filter((t) => t.status !== 'completed');
-  const shownCars = { all: carTrips, active: activeCars, done: carTrips.filter((t) => t.status === 'completed') }[statusFilter] || [];
-
-  const filtered = assignments.filter(a => {
-    const s = searchTerm.toLowerCase();
-    const matchSearch = !s
-      || a.place_of_visit?.toLowerCase().includes(s)
-      || a.request_number?.toLowerCase().includes(s)
-      || a.user?.full_name?.toLowerCase().includes(s);
-    const matchStatus =
-      statusFilter === 'all' ||
-      (statusFilter === 'active' && ['vehicle_assigned', 'in_progress'].includes(a.current_status)) ||
-      (statusFilter === 'review' && ['travel_completed', 'trip_disputed'].includes(a.current_status)) ||
-      (statusFilter === 'done'   && a.current_status === 'completed');
-    return matchSearch && matchStatus;
-  });
-
-  const counts = {
-    active: activeCars.length + assignments.filter(a => ['vehicle_assigned', 'in_progress'].includes(a.current_status)).length,
-    review: assignments.filter(a => ['travel_completed', 'trip_disputed'].includes(a.current_status)).length,
-    done:   assignments.filter(a => a.current_status === 'completed').length,
-  };
+  const words = searchTerm.trim().toLowerCase();
+  const pick = (items) => items.filter((i) => (statusFilter === 'all' || i.group === statusFilter) && (!words || i.text.includes(words)));
+  const count = (group) => all.filter((i) => i.group === group).length;
+  const sections = [
+    { id: 'current', title: 'Current and upcoming', items: pick(current) },
+    { id: 'earlier', title: 'Earlier trips', items: pick(earlier) },
+  ];
+  const found = sections.some((x) => x.items.length);
 
   if (loading) return (
     <DashboardLayout>
@@ -209,7 +230,7 @@ const MyAssignments = () => {
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">My Assignments</h1>
-            <p className="text-sm text-gray-500 mt-0.5">All your trips — active, waiting for confirmation, completed</p>
+            <p className="text-sm text-gray-500 mt-0.5">What to drive now and next is on top. Earlier trips are below.</p>
           </div>
           <button
             onClick={reload}
@@ -245,11 +266,12 @@ const MyAssignments = () => {
           </div>
           <div className="flex gap-2 flex-wrap">
             {[
-              { id: 'all',    label: 'All',           count: activeCars.length + assignments.length },
-              { id: 'active', label: 'Active',        count: counts.active },
-              { id: 'review', label: 'Waiting',       count: counts.review },
-              { id: 'done',   label: 'Completed',     count: counts.done },
-            ].map(f => (
+              { id: 'all',    label: 'All',       count: all.length },
+              { id: 'active', label: 'Active',    count: count('active') },
+              { id: 'review', label: 'Waiting',   count: count('review') },
+              { id: 'done',   label: 'Completed', count: count('done') },
+              { id: 'off',    label: 'Cancelled', count: count('off') },
+            ].filter((f) => f.id !== 'off' || f.count || statusFilter === 'off').map(f => (
               <button
                 key={f.id}
                 onClick={() => setStatusFilter(f.id)}
@@ -268,31 +290,43 @@ const MyAssignments = () => {
           </div>
         </div>
 
-        <SharedTripList trips={shownCars} onChanged={refresh} />
+        {carTripMissing && (
+          <div className="mb-5 bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-800 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />A trip with a stop list could not be loaded. Tap Refresh.
+          </div>
+        )}
 
-        {/* ── Trip List ── */}
-        <div className="space-y-3">
-          {filtered.length === 0 && !shownCars.length ? (
-            <div className="bg-white rounded-2xl py-16 text-center border border-gray-200 shadow-sm">
-              <ClipboardList className="w-10 h-10 mx-auto mb-3 text-gray-200" strokeWidth={1} />
-              <p className="text-sm text-gray-400 font-semibold">No assignments found</p>
-              {searchTerm && (
-                <button onClick={() => setSearchTerm('')} className="mt-2 text-xs text-blue-600 hover:underline">
-                  Clear search
-                </button>
+        {/* ── Trips: to drive on top, the rest below ── */}
+        {!found && (words || statusFilter !== 'all' || !all.length) ? (
+          <div className="bg-white rounded-2xl py-16 text-center border border-gray-200 shadow-sm">
+            <ClipboardList className="w-10 h-10 mx-auto mb-3 text-gray-200" strokeWidth={1} />
+            <p className="text-sm text-gray-400 font-semibold">No assignments found</p>
+            {searchTerm && (
+              <button onClick={() => setSearchTerm('')} className="mt-2 text-xs text-blue-600 hover:underline">
+                Clear search
+              </button>
+            )}
+          </div>
+        ) : sections.map(({ id, title, items }) => {
+          // With nothing to drive, say so: the first card below is an old trip
+          const nothingNow = id === 'current' && !current.length && !words && statusFilter === 'all' && !carTripMissing;
+          if (!items.length && !nothingNow) return null;
+          return (
+            <section key={id} className="mb-8">
+              <h2 className="text-base font-bold text-gray-900 mb-3">{title}{items.length > 0 && <span className="text-gray-500 font-semibold"> ({items.length})</span>}</h2>
+              {nothingNow && (
+                <p className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 text-sm text-gray-600">No trip to drive now. A new one shows here as soon as it is assigned to you.</p>
               )}
-            </div>
-          ) : (
-            filtered.map((trip, idx) => (
-              <TripCard
-                key={trip.id}
-                trip={trip}
-                idx={idx}
-                setShowCompletionForm={setSelectedTripForCompletion}
-              />
-            ))
-          )}
-        </div>
+              <div className="space-y-3">
+                {items.map((i) => {
+                  if (i.kind === 'car') return <SharedTripCard key={i.key} trip={i.trip} onChanged={refresh} />;
+                  if (i.kind === 'cancelled') return <CancelledTripCard key={i.key} trip={i.trip} />;
+                  return <TripCard key={i.key} trip={i.trip} group={i.group} cars={i.cars} setShowCompletionForm={setSelectedTripForCompletion} />;
+                })}
+              </div>
+            </section>
+          );
+        })}
 
         {/* Completion Modal */}
         {selectedTripForCompletion && (
@@ -304,9 +338,6 @@ const MyAssignments = () => {
         )}
       </DashboardLayout>
 
-      <style>{`
-        @keyframes slideUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
-      `}</style>
     </div>
   );
 };
