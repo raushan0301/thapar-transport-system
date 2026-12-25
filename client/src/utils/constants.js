@@ -78,3 +78,17 @@ export const canEditRequest = (request, role) => {
   if (['draft', REQUEST_STATUS.PENDING_HEAD].includes(status)) return true;
   return status === REQUEST_STATUS.PENDING_REGISTRAR && firstStatusFor(role) === status;
 };
+
+/**
+ * Whether a request can still be changed, for anyone looking at it. Only its requester can
+ * change it, so everyone else is told that. requesterRole: the role of the one who asked.
+ */
+export const editableText = (request, requesterRole, isOwner) => {
+  const status = request?.current_status;
+  const by = isOwner ? '' : ', by the requester';
+  if (status === REQUEST_STATUS.REJECTED) return isOwner ? 'Yes, with Resubmit Request' : 'Yes, by the requester, to send it again';
+  if (!canEditRequest(request, requesterRole)) return 'No';
+  if (status === REQUEST_STATUS.PENDING_HEAD) return `Yes${by}, until the Head approves it`;
+  if (status === REQUEST_STATUS.PENDING_REGISTRAR) return `Yes${by}, until the Registrar approves it`;
+  return `Yes${by}`;
+};

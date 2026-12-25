@@ -18,7 +18,7 @@ import TripOtpCard from '../../components/requests/TripOtpCard';
 import TripMapSection from '../../components/maps/TripMapSection';
 import api from '../../services/api';
 import DriverLogCard from '../../components/common/DriverLogCard';
-import { canEditRequest } from '../../utils/constants';
+import { canEditRequest, editableText } from '../../utils/constants';
 import { stripDriverLog } from '../../utils/driverLog';
 import useAutoRefresh from '../../utils/useAutoRefresh';
 
@@ -71,7 +71,7 @@ const RequestDetails = () => {
     try {
       const { data: requestData, error: requestError } = await supabase
         .from('transport_requests')
-        .select('*, user:users!transport_requests_user_id_fkey(full_name, email, department, phone)')
+        .select('*, user:users!transport_requests_user_id_fkey(full_name, email, department, phone, role)')
         .eq('id', id)
         .maybeSingle();
 
@@ -373,7 +373,7 @@ const RequestDetails = () => {
                 </div>
                 <div>
                   <p className="text-sm text-gray-500">Editable</p>
-                  <p className="font-medium text-gray-900">{canEdit ? 'Yes' : 'No'}</p>
+                  <p className="font-medium text-gray-900">{editableText(request, isOwner ? profile?.role : request.user?.role, isOwner)}</p>
                 </div>
               </div>
             </div>
