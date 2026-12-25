@@ -8,7 +8,9 @@ import {
   Users, BadgeCheck, ClipboardList
 } from 'lucide-react';
 import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverService';
+import { guestOf } from '../../utils/driverLog';
 import DriverTripModal from '../../components/driver/DriverTripModal';
+import CallLink from '../../components/driver/CallLink';
 import SharedTripList from '../../components/driver/SharedTripList';
 import TripsNotLoaded from '../../components/driver/TripsNotLoaded';
 import toast from 'react-hot-toast';
@@ -41,6 +43,7 @@ const TripCard = ({ trip, idx, setShowCompletionForm }) => {
   const isReview = ['travel_completed', 'trip_disputed'].includes(trip.current_status);
   const isDone   = trip.current_status === 'completed';
   const requester = trip.user || {};
+  const guest = guestOf(trip.purpose);
 
   return (
     <div
@@ -112,8 +115,12 @@ const TripCard = ({ trip, idx, setShowCompletionForm }) => {
             <p className="text-sm font-bold text-gray-900 truncate">{requester.full_name || 'Unknown requester'}</p>
             <p className="text-xs text-gray-500">
               {requester.department || trip.department || '—'}
-              {requester.phone ? ` · ${requester.phone}` : ''}
             </p>
+            {guest && <p className="text-sm font-semibold text-indigo-700 mt-0.5">Guest: {guest.name}</p>}
+            <div className="flex flex-wrap gap-x-4 mt-0.5">
+              <CallLink label={requester.full_name || 'requester'} phone={requester.phone} />
+              {guest && <CallLink label="guest" phone={guest.phone} />}
+            </div>
           </div>
         </div>
 

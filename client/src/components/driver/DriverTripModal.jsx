@@ -7,6 +7,8 @@ import {
   verifyTripOtp, startTrip, addTripExpense, removeTripExpense, finishTrip, fetchTripExpenses, EXPENSE_LABELS,
 } from '../../services/tripService';
 import useDeviceSetup from '../../utils/useDeviceSetup';
+import { guestOf } from '../../utils/driverLog';
+import CallLink from './CallLink';
 import { SetupNeeded } from './SetupSteps';
 
 const inputCls = 'w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
@@ -320,6 +322,7 @@ const RunningTrip = ({ trip, onFinished }) => {
 const DriverTripModal = ({ trip, onClose, onChanged }) => {
   const started = trip.current_status === 'in_progress';
   const done = () => { onChanged?.(); onClose(); };
+  const guest = guestOf(trip.purpose);
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 pb-24">
       <div className="bg-white rounded-3xl shadow-2xl max-w-xl w-full max-h-full flex flex-col">
@@ -327,10 +330,15 @@ const DriverTripModal = ({ trip, onClose, onChanged }) => {
           <div>
             <h2 className="text-lg font-bold text-white">{started ? 'Trip in Progress' : 'Start Trip'}</h2>
             <p className="text-[11px] text-blue-100 font-bold">{trip.request_number} · {trip.place_of_visit}</p>
+            {guest && <p className="text-sm text-white font-bold mt-0.5">Guest: {guest.name}</p>}
           </div>
           <button onClick={onClose} className="p-2 bg-white/10 hover:bg-white/20 rounded-xl text-white"><X className="w-5 h-5" /></button>
         </div>
         <div className="flex-1 overflow-y-auto p-5">
+          <div className="flex flex-wrap gap-x-4 mb-3">
+            <CallLink label={trip.user?.full_name || 'requester'} phone={trip.user?.phone} />
+            {guest && <CallLink label="guest" phone={guest.phone} />}
+          </div>
           {started
             ? <RunningTrip trip={trip} onFinished={done} />
             : <StartTrip trip={trip} onStarted={done} />}

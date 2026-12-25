@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  MapPin, Flag, Phone, Navigation, KeyRound, UserX, CheckCircle2, Camera, Loader2, Fuel, Trash2, Plus, Route, Users,
+  MapPin, Flag, Navigation, KeyRound, UserX, CheckCircle2, Camera, Loader2, Fuel, Trash2, Plus, Route, Users, User,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
@@ -9,6 +9,8 @@ import {
 } from '../../services/sharedTripsApi';
 import { EXPENSE_LABELS } from '../../services/tripService';
 import useDeviceSetup from '../../utils/useDeviceSetup';
+import { guestOf } from '../../utils/driverLog';
+import CallLink from './CallLink';
 import { SetupNeeded } from './SetupSteps';
 
 /**
@@ -64,6 +66,7 @@ const Stop = ({ trip, stop, leg, index, isNext, locked, onChanged }) => {
   const done = !!stop.done_at;
   const Icon = stop.kind === 'pickup' ? MapPin : Flag;
   const ls = LEG_STATUS[leg.status] || LEG_STATUS.planned;
+  const guest = guestOf(leg.purpose);
 
   const act = async (fn, message) => {
     setBusy(true);
@@ -83,12 +86,14 @@ const Stop = ({ trip, stop, leg, index, isNext, locked, onChanged }) => {
             <span className="text-xs font-normal text-gray-500">{leg.request_number} · {LEG_LABEL[leg.leg]} · {leg.persons} person{leg.persons === 1 ? '' : 's'}</span>
             {stop.kind === 'pickup' && <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${ls.cls}`}>{ls.label}</span>}
           </p>
+          {guest && <p className="text-sm font-semibold text-indigo-700 mt-0.5 flex items-center gap-1.5"><User className="w-4 h-4 shrink-0" />Guest: {guest.name}</p>}
           <p className="text-xs text-gray-600 mt-0.5">{stop.address || `${stop.lat.toFixed(5)}, ${stop.lng.toFixed(5)}`}</p>
           <p className="text-xs text-gray-500 mt-0.5">{done ? `Done ${IST_TIME(stop.done_at)}` : `Planned ${otherDay(stop.planned_at, trip.trip_date) ? IST_DATE_TIME(stop.planned_at) : IST_TIME(stop.planned_at)}`}</p>
           {!done && (
-            <div className="flex gap-3 mt-1.5 text-xs font-semibold">
-              <a href={mapsLink(stop)} target="_blank" rel="noreferrer" className="text-blue-600 flex items-center gap-1"><Navigation className="w-3.5 h-3.5" />Navigate</a>
-              {leg.phone && <a href={`tel:${leg.phone}`} className="text-blue-600 flex items-center gap-1"><Phone className="w-3.5 h-3.5" />Call</a>}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs font-semibold">
+              <a href={mapsLink(stop)} target="_blank" rel="noreferrer" className="text-blue-600 flex items-center gap-1 py-1"><Navigation className="w-3.5 h-3.5" />Navigate</a>
+              <CallLink label={leg.requester || 'requester'} phone={leg.phone} />
+              {guest && <CallLink label="guest" phone={guest.phone} />}
             </div>
           )}
         </div>

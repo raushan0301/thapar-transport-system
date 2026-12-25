@@ -20,6 +20,14 @@ export const mainPurpose = (purpose) => stripDriverLog(purpose)
   .split('\n\n[Special Requirements]:')[0]
   .trim();
 
+/** The guest a trip was booked for: { name, phone }, or null if it is for the requester. */
+export const guestOf = (purpose) => {
+  const found = stripDriverLog(purpose).match(/\[Guest Details\]:\s*\nName:[ \t]*([^\n]*)(?:\nContact:[ \t]*([^\n]*))?/);
+  const name = found?.[1].trim() || '';
+  const phone = found?.[2]?.trim() || '';
+  return name || phone ? { name: name || 'Name not given', phone } : null;
+};
+
 /** { fuel, tolls, remarks } for a request, or null if the driver reported nothing. */
 export const getDriverLog = (request) => {
   if (!request) return null;
