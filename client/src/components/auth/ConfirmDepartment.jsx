@@ -9,7 +9,7 @@ import Logo from '../common/Logo';
 // Shown once, after login, to staff and heads who have not confirmed their department.
 // Confirming locks it: from then on only the Admin can change it.
 const ConfirmDepartment = () => {
-  const { profile, refreshProfile, signOut } = useAuth();
+  const { profile, refreshProfile, signOut, loggingOut } = useAuth();
   const [departments, setDepartments] = useState([]);
   const [loadingList, setLoadingList] = useState(true);
   const [departmentId, setDepartmentId] = useState(profile?.department_id || '');
@@ -54,9 +54,10 @@ const ConfirmDepartment = () => {
           <button
             type="button"
             onClick={signOut}
+            disabled={loggingOut}
             className="text-sm text-gray-500 hover:text-gray-800 inline-flex items-center gap-1"
           >
-            <LogOut className="w-4 h-4" /> Sign out
+            <LogOut className="w-4 h-4" /> {loggingOut ? 'Signing out…' : 'Sign out'}
           </button>
         </div>
 

@@ -8,15 +8,14 @@ import { useNotifications } from '../../context/NotificationContext';
 import InstallAppButton from '../common/InstallAppButton';
 
 const Navbar = ({ onMenuClick }) => {
-  const { profile, signOut } = useAuth();
+  const { profile, signOut, loggingOut } = useAuth();
   const { unreadCount } = useNotifications();
   const navigate = useNavigate();
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
 
   const handleLogout = async () => {
-    await signOut();
-    navigate('/login');
+    if (await signOut()) navigate('/login');
   };
 
   return (
@@ -99,10 +98,11 @@ const Navbar = ({ onMenuClick }) => {
                     </Link>
                     <button
                       onClick={handleLogout}
-                      className="w-full flex items-center gap-2 px-4 py-2 hover:bg-gray-100 text-left"
+                      disabled={loggingOut}
+                      className="w-full flex items-center gap-2 px-4 py-2 hover:bg-gray-100 text-left disabled:opacity-60"
                     >
-                      <LogOut className="w-4 h-4 text-red-600" />
-                      <span className="text-sm text-red-600">Logout</span>
+                      <LogOut className={`w-4 h-4 text-red-600 ${loggingOut ? 'animate-pulse' : ''}`} />
+                      <span className="text-sm text-red-600">{loggingOut ? 'Logging out…' : 'Logout'}</span>
                     </button>
                   </div>
                 </>

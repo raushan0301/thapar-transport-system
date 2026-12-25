@@ -17,23 +17,28 @@ const Login = () => {
     if (errors[name]) setErrors((prev) => ({ ...prev, [name]: '' }));
   };
 
-  const validate = () => {
+  const validate = ({ email, password }) => {
     const newErrors = {};
-    if (!formData.email) newErrors.email = 'Email is required';
-    if (!formData.password) newErrors.password = 'Password is required';
+    if (!email) newErrors.email = 'Email is required';
+    if (!password) newErrors.password = 'Password is required';
     return newErrors;
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const newErrors = validate();
+    if (loading) return;
+    // Read the boxes themselves: a phone's saved password can fill them without telling React
+    const email = e.currentTarget.elements.email.value.trim();
+    const password = e.currentTarget.elements.password.value;
+    setFormData({ email, password });
+    const newErrors = validate({ email, password });
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       return;
     }
 
     setLoading(true);
-    const { data, error } = await signIn(formData.email, formData.password);
+    const { data, error } = await signIn(email, password);
     setLoading(false);
 
     if (!error && data) navigate('/dashboard');
@@ -128,7 +133,10 @@ const Login = () => {
             className="w-full bg-blue-600 text-white py-3 rounded-xl font-semibold hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-[1.02] transition-all duration-200 shadow-lg hover:shadow-xl flex items-center justify-center space-x-2"
           >
             {loading ? (
-              <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+              <>
+                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                <span>Signing in…</span>
+              </>
             ) : (
               <>
                 <LogIn className="w-5 h-5" />

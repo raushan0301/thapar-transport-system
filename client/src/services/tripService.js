@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { authFetch } from './session';
 import compressImage from '../utils/compressImage';
 import { tripChanged } from '../utils/tripEvents';
 
@@ -7,8 +7,7 @@ if (!apiBase.includes('/api/v1')) apiBase = `${apiBase.replace(/\/$/, '')}/api/v
 
 // Calls a driver route on the server. `fields` may include File values (sent as a form).
 export const send = async (method, path, fields) => {
-  const { data: { session } } = await supabase.auth.getSession();
-  const headers = session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {};
+  const headers = {};
   let body;
   if (fields) {
     const hasFile = Object.values(fields).some((v) => v instanceof File);
@@ -23,7 +22,7 @@ export const send = async (method, path, fields) => {
       body = JSON.stringify(fields);
     }
   }
-  const response = await fetch(`${apiBase}${path}`, { method, headers, body });
+  const response = await authFetch(`${apiBase}${path}`, { method, headers, body });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.success === false) {
     throw new Error(data.message || data.error?.message || `Server error ${response.status}`);

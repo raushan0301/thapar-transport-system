@@ -17,7 +17,12 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
-  const profileRequest = useRef(null);
+  const profileRequest = useRef(null); // { userId, promise }
+  const personId = useRef(null);       // who is signed in now, for answers that arrive late
+  const signingIn = useRef(null);
+  const signingOut = useRef(null);
+  const leaving = useRef(false);       // true while this page itself signs the person out
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -25,7 +30,10 @@ export const AuthProvider = ({ children }) => {
 
     // Keep the same object while it's the same person. Supabase re-sends SIGNED_IN every
     // time the tab regains focus, and a new object would make every page reload its data.
-    const keepUser = (next) => setUser((prev) => (prev?.id === next.id ? prev : next));
+    const keepUser = (next) => {
+      personId.current = next.id;
+      setUser((prev) => (prev?.id === next.id ? prev : next));
+    };
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_IN' && session?.user) {
@@ -38,6 +46,8 @@ export const AuthProvider = ({ children }) => {
       }
 
       if (event === 'SIGNED_OUT') {
+        personId.current = null;
+        if (!leaving.current) toast.error('Your sign-in has ended. Please sign in again.', { id: 'auth', duration: 8000 });
         setCachedProfile(null);
         setUser(null);
         setProfile(null);
@@ -90,12 +100,25 @@ export const AuthProvider = ({ children }) => {
 
   const loadProfile = (userId) => {
     // Share one request if several callers ask at once
-    if (!profileRequest.current) {
-      profileRequest.current = fetchProfile(userId).finally(() => {
-        profileRequest.current = null;
+    if (profileRequest.current?.userId !== userId) {
+      const request = { userId };
+      request.promise = fetchProfile(userId).finally(() => {
+        if (profileRequest.current === request) profileRequest.current = null;
       });
+      profileRequest.current = request;
     }
-    return profileRequest.current;
+    return profileRequest.current.promise;
+  };
+
+  // Ends the sign-in on this device only: the same account stays signed in elsewhere,
+  // such as a driver's phone when they log out on a computer.
+  const endSignIn = async () => {
+    leaving.current = true;
+    try {
+      return await supabase.auth.signOut({ scope: 'local' });
+    } finally {
+      leaving.current = false;
+    }
   };
 
   const fetchProfile = async (userId) => {
@@ -106,12 +129,14 @@ export const AuthProvider = ({ children }) => {
         .eq('id', userId)
         .single();
 
+      if (personId.current !== userId) return; // someone else signed in, or they left
+
       if (error) {
         if (error.code === 'PGRST116') {
           // No profile found — this user was deleted by an admin.
           // Sign them out immediately to revoke access.
           toast.error('Your account has been deleted. Please contact an administrator.');
-          await supabase.auth.signOut();
+          await endSignIn();
           setCachedProfile(null);
           setUser(null);
           setProfile(null);
@@ -162,7 +187,26 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const signIn = async (email, password) => {
+  // Extra taps while one is running share it, so nothing happens (or is announced) twice
+  const signIn = (email, password) => {
+    if (!signingIn.current) {
+      signingIn.current = startSignIn(email, password).finally(() => { signingIn.current = null; });
+    }
+    return signingIn.current;
+  };
+
+  const signOut = () => {
+    if (!signingOut.current) {
+      setLoggingOut(true);
+      signingOut.current = startSignOut().finally(() => {
+        signingOut.current = null;
+        setLoggingOut(false);
+      });
+    }
+    return signingOut.current;
+  };
+
+  const startSignIn = async (email, password) => {
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
@@ -180,31 +224,31 @@ export const AuthProvider = ({ children }) => {
         .single();
 
       if (profileError || !profileRecord) {
-        await supabase.auth.signOut();
+        await endSignIn();
         throw new Error('Your account has been deleted. Please contact an administrator.');
       }
 
-      toast.success('Welcome back!');
+      toast.success('Welcome back!', { id: 'auth', duration: 3000 });
       return { data, error: null };
     } catch (error) {
-      toast.error(error.message);
+      toast.error(error.message, { id: 'auth', duration: 4000 });
       return { data: null, error };
     }
   };
 
-  const signOut = async () => {
+  const startSignOut = async () => {
     try {
-      const { error } = await supabase.auth.signOut();
+      const { error } = await endSignIn();
       if (error) throw error;
 
       setUser(null);
       setProfile(null);
       setCachedProfile(null);
-      toast.success('Logged out successfully!');
-
-      window.location.href = '/login';
+      toast.success('Logged out successfully!', { id: 'auth', duration: 3000 });
+      return true;
     } catch (error) {
-      toast.error(error.message);
+      toast.error(error.message, { id: 'auth', duration: 4000 });
+      return false;
     }
   };
 
@@ -235,6 +279,7 @@ export const AuthProvider = ({ children }) => {
     signUp,
     signIn,
     signOut,
+    loggingOut,
     resetPassword,
     refreshProfile,
   };

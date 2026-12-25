@@ -1,6 +1,7 @@
 /* eslint-disable */
 import axios from 'axios';
 import { supabase } from './supabase';
+import { renewAccess } from './session';
 
 // Use environment variable from Create React App (defaults to local dev port if not set)
 let apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001/api/v1';
@@ -38,13 +39,14 @@ api.interceptors.request.use(async (config) => {
 // Add a response interceptor for unified error handling
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    // You can handle global errors here like 401 redirects to login
-    if (error.response?.status === 401) {
-      console.warn('Unauthorized access detected. Possible session expiration.');
-      // Handle session expiry logic if needed
+  async (error) => {
+    // Sign-in refused: renew it once and send the request again
+    const { config } = error;
+    const refused = String(config?.headers?.Authorization || '').replace('Bearer ', '');
+    if (error.response?.status === 401 && refused && !config.renewed && await renewAccess(refused)) {
+      return api.request({ ...config, renewed: true });
     }
-    
+
     const message = error.response?.data?.message || error.message || 'An unexpected error occurred';
     return Promise.reject({ ...error, message });
   }

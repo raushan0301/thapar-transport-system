@@ -1,6 +1,6 @@
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { supabase } from './supabase';
+import { accessToken, renewAccess } from './session';
 import { sendPoints, pointsBody } from './trackingApi';
 
 /**
@@ -87,14 +87,19 @@ export const startWatching = ({ onPoint, onError }) => {
 /** Uploads points. Throws an error with response.status on failure, like the website's API calls. */
 export const uploadPoints = async (requestId, points) => {
   if (!isNativeApp()) return sendPoints(requestId, points);
-  const { data: { session } } = await supabase.auth.getSession();
-  const res = await CapacitorHttp.post({
+  const post = (token) => CapacitorHttp.post({
     url: `${apiBase}/tracking/points`,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token || ''}` },
     data: pointsBody(requestId, points),
     connectTimeout: 15000,
     readTimeout: 15000,
   });
+  const token = await accessToken();
+  let res = await post(token);
+  if (res.status === 401 && token) {
+    const renewed = await renewAccess(token);
+    if (renewed) res = await post(renewed);
+  }
   if (res.status >= 400) {
     const error = new Error(res.data?.message || `Upload failed (${res.status})`);
     error.response = { status: res.status, data: res.data };

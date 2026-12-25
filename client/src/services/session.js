@@ -1,0 +1,43 @@
+import { supabase } from './supabase';
+
+/**
+ * Requests to our server carry the person's sign-in. If the server refuses it (401), it is
+ * renewed once and the request is sent again. If the sign-in has really ended, Supabase
+ * clears it and AuthContext takes the person to the login page. With no internet nothing is cleared.
+ */
+
+const RENEW_EVERY_MS = 30 * 1000;
+let renewing = null; // shared by requests that are refused at the same time
+let renewedAt = 0;
+
+export const accessToken = async () => (await supabase.auth.getSession()).data.session?.access_token || null;
+
+/** A working sign-in to replace the one the server refused, or null. */
+export const renewAccess = async (refused) => {
+  const current = await accessToken();
+  if (!current || current !== refused) return current; // ended, or already renewed by another request
+  if (!renewing) {
+    if (Date.now() - renewedAt < RENEW_EVERY_MS) return null; // just renewed and still refused
+    renewing = supabase.auth.refreshSession()
+      .then(({ data, error }) => {
+        if (error) return null;
+        renewedAt = Date.now();
+        return data.session?.access_token || null;
+      })
+      .catch(() => null)
+      .finally(() => { renewing = null; });
+  }
+  return renewing;
+};
+
+/** fetch() with the person's sign-in, renewed once if the server refuses it. */
+export const authFetch = async (url, { headers, ...options } = {}) => {
+  const call = (token) => fetch(url, {
+    ...options, headers: { ...headers, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  const token = await accessToken();
+  const response = await call(token);
+  if (response.status !== 401 || !token) return response;
+  const renewed = await renewAccess(token);
+  return renewed ? call(renewed) : response;
+};

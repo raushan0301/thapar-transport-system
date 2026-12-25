@@ -16,6 +16,7 @@ import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverSer
 import { mainPurpose } from '../../utils/driverLog';
 import DriverTripModal from '../../components/driver/DriverTripModal';
 import SharedTripList from '../../components/driver/SharedTripList';
+import TripsNotLoaded from '../../components/driver/TripsNotLoaded';
 
 const fmtDate = (d) => {
   if (!d) return '—';
@@ -68,7 +69,8 @@ const DriverDashboard = () => {
     try {
       setData(await fetchDriverTrips(profile.id));
     } catch (err) {
-      toast.error('Failed to load dashboard.');
+      // With nothing to show, the page itself says so (TripsNotLoaded)
+      if (getCachedDriverTrips(profile.id)) toast.error('Could not refresh. Showing the trips from before.', { id: 'driver-trips' });
     } finally {
       setLoading(false);
     }
@@ -82,6 +84,12 @@ const DriverDashboard = () => {
         <Loader size="lg" />
         <p className="text-sm text-gray-400 animate-pulse">Loading your dashboard...</p>
       </div>
+    </DashboardLayout>
+  );
+
+  if (!data) return (
+    <DashboardLayout>
+      <TripsNotLoaded onRetry={() => { setLoading(true); fetchDriverData(); }} />
     </DashboardLayout>
   );
 

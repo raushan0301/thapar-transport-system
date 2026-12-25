@@ -10,6 +10,7 @@ import {
 import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverService';
 import DriverTripModal from '../../components/driver/DriverTripModal';
 import SharedTripList from '../../components/driver/SharedTripList';
+import TripsNotLoaded from '../../components/driver/TripsNotLoaded';
 import toast from 'react-hot-toast';
 
 const fmtDate = (d) => {
@@ -162,7 +163,8 @@ const MyAssignments = () => {
     try {
       setData(await fetchDriverTrips(profile.id));
     } catch (err) {
-      toast.error('Failed to load assignments.');
+      // With nothing to show, the page itself says so (TripsNotLoaded)
+      if (getCachedDriverTrips(profile.id)) toast.error('Could not refresh. Showing the trips from before.', { id: 'driver-trips' });
     } finally {
       setLoading(false);
     }
@@ -197,6 +199,12 @@ const MyAssignments = () => {
         <Loader size="lg" />
         <p className="text-sm text-gray-400 animate-pulse">Fetching your assignments...</p>
       </div>
+    </DashboardLayout>
+  );
+
+  if (!data) return (
+    <DashboardLayout>
+      <TripsNotLoaded onRetry={() => { setLoading(true); fetchDriverData(); }} />
     </DashboardLayout>
   );
 
