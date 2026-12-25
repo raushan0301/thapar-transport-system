@@ -165,7 +165,9 @@ const SharedTripsPanel = ({ data, onPlan, onChanged }) => {
                           <span>{s.kind === 'pickup' ? 'Pick up' : 'Drop'} {leg?.request?.user?.full_name}</span>
                           <span className="text-gray-500">({leg?.request?.request_number} {LEG_LABEL[leg?.leg]?.toLowerCase()})</span>
                           <span className="text-gray-500 truncate max-w-xs">{s.address?.split(',')[0]}</span>
-                          <span className="text-xs text-gray-500">{IST_TIME(s.done_at || s.planned_at)}{s.done_at ? ' done' : ''}</span>
+                          <span className="text-xs text-gray-500">
+                            {leg?.status === 'no_show' && s.kind === 'drop' ? 'not needed' : `${IST_TIME(s.done_at || s.planned_at)}${s.done_at && leg?.status !== 'no_show' ? ' done' : ''}`}
+                          </span>
                           {s.kind === 'pickup' && <span className={`px-1.5 py-0.5 rounded text-[11px] ${ls.cls}`}>{ls.label}</span>}
                           {s.kind === 'pickup' && leg?.status === 'planned' && (
                             <button onClick={() => takeOff(t, leg)} disabled={busy === leg.id} className="text-gray-400 hover:text-red-600" title="Take off this trip (split)">

@@ -19,7 +19,7 @@ import TripMapSection from '../../components/maps/TripMapSection';
 import api from '../../services/api';
 import DriverLogCard from '../../components/common/DriverLogCard';
 import { canEditRequest, editableText } from '../../utils/constants';
-import { stripDriverLog } from '../../utils/driverLog';
+import { getDriverLog, stripDriverLog } from '../../utils/driverLog';
 import useAutoRefresh from '../../utils/useAutoRefresh';
 
 const RequestDetails = () => {
@@ -139,6 +139,10 @@ const RequestDetails = () => {
               <h1 className="text-4xl font-bold text-gray-900 mb-2">{request.request_number}</h1>
               <div className="flex items-center space-x-3">
                 <StatusBadge status={request.current_status} />
+                {/* Why it was cancelled, e.g. the passenger was absent */}
+                {request.current_status === 'cancelled' && getDriverLog(request)?.remarks && (
+                  <p className="text-sm font-medium text-gray-700">{getDriverLog(request).remarks}</p>
+                )}
               </div>
             </div>
             <div className="flex space-x-3">

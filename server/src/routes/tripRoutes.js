@@ -13,7 +13,7 @@
  *   GET    /trips/mine                   my planned and running trips with their stops
  *   POST   /trips/:id/start              opening meter + photo
  *   POST   /trips/:id/stops/:stopId/pickup    { otp } passenger's OTP
- *   POST   /trips/:id/stops/:stopId/no-show   passenger was not there
+ *   POST   /trips/:id/stops/:stopId/no-show   the passenger was absent
  *   POST   /trips/:id/stops/:stopId/drop
  *   POST   /trips/:id/expense            fuel, parking, toll, other (with receipt)
  *   DELETE /trips/expense/:expenseId
@@ -858,21 +858,21 @@ router.post('/:id/stops/:stopId/no-show', handle(async (req, res) => {
     if (leg.leg === 'out') {
         // Never travelled: the request is cancelled (its return too)
         await db.from('transport_requests').update({
-            current_status: 'cancelled', driver_remarks: `Not at the pickup point (no-show)${note ? `: ${note}` : ''}`, updated_at: now,
+            current_status: 'cancelled', driver_remarks: `Passenger was absent at the pickup point${note ? `: ${note}` : ''}`, updated_at: now,
         }).eq('id', leg.request_id).in('current_status', ON_THE_WAY);
     }
     await notify([
         {
             user_id: leg.request.user_id,
-            title: 'Missed Pickup',
-            message: `The driver of ${trip.trip_number} marked you absent at the pickup for ${leg.request.request_number}${leg.leg === 'out' ? ', so the request was cancelled' : ''}. Contact the Transport Office if this is wrong.`,
+            title: 'Passenger Marked Absent',
+            message: `The driver of ${trip.trip_number} did not find the passenger at the ${leg.leg === 'return' ? 'return ' : ''}pickup for ${leg.request.request_number} and marked them absent${leg.leg === 'out' ? ', so the request was cancelled' : ''}. Contact the Transport Office if this is wrong.`,
             type: 'info',
             related_request_id: leg.request_id,
         },
         ...admins.map((id) => ({
             user_id: id,
-            title: 'Passenger No-Show',
-            message: `${leg.request.request_number} was not at the ${leg.leg === 'return' ? 'return ' : ''}pickup on ${trip.trip_number}${note ? ` ("${note}")` : ''}.`,
+            title: 'Passenger Absent',
+            message: `The passenger of ${leg.request.request_number} was absent at the ${leg.leg === 'return' ? 'return ' : ''}pickup on ${trip.trip_number}${leg.leg === 'out' ? ', so the request was cancelled' : ''}.${note ? ` Driver's note: "${note}"` : ''}`,
             type: 'info',
             related_request_id: leg.request_id,
         })),

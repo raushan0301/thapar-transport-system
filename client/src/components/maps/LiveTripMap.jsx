@@ -158,8 +158,9 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
   const destination = trip?.destination;
   // Dropped, while the car still has other stops or the drive back: nothing left to wait for
   const arrived = shared?.my_leg?.status === 'dropped';
+  const absent = shared?.my_leg?.status === 'no_show'; // never got in: the car drives on without them
   const started = shared ? arrived || shared.my_leg?.status === 'aboard' : trip?.current_status === 'in_progress';
-  const target = arrived ? null : started ? destination : pickup;
+  const target = arrived || absent ? null : started ? destination : pickup;
 
   // Road route from the car to where it is going (or pickup to destination before any GPS)
   useEffect(() => {
@@ -216,7 +217,7 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
   const heading = state === 'waiting'
     ? `Live tracking starts at ${trip.opens_at ? new Date(trip.opens_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'trip time'}`
     : state === 'expired' ? 'The driver did not start this trip'
-    : arrived ? 'Journey finished' : carWaits ? 'The car is waiting for your return' : started ? 'Heading to destination' : 'Driver heading to pickup';
+    : absent ? 'The passenger was absent at the pickup' : arrived ? 'Journey finished' : carWaits ? 'The car is waiting for your return' : started ? 'Heading to destination' : 'Driver heading to pickup';
   const sharedLine = shared && `${shared.trip_number} · ${shared.vehicle?.vehicle_number || ''} · ${shared.driver?.full_name || ''}${shared.others ? ` · shared with ${shared.others} other${shared.others === 1 ? '' : 's'}` : ''}`;
   // From the car to its next point: by road, or a rough estimate if the road service is down
   const toGo = route?.fromCar ? route : (routeFailed && last && target ? estimateRoute(last, target) : null);

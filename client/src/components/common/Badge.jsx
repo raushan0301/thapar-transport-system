@@ -131,6 +131,11 @@ export const StatusBadge = ({ status }) => {
       label: 'Rejected',
       dot: false
     },
+    cancelled: {
+      variant: 'danger',
+      label: 'Cancelled',
+      dot: false
+    },
   };
 
   const config = statusConfig[status] || {

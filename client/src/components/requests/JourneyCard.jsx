@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeftRight, ArrowRight, Users, MapPin, Flag, CheckCircle2, Timer, Loader2, CarFront } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, Users, MapPin, Flag, CheckCircle2, Timer, Loader2, CarFront, UserX } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
@@ -128,27 +128,41 @@ const JourneyCard = ({ request, userId }) => {
             const ls = LEG_STATUS[l.status] || LEG_STATUS.planned;
             const pickup = l.stops?.find((s) => s.kind === 'pickup');
             const drop = l.stops?.find((s) => s.kind === 'drop');
+            // Never got in: the car's times and status say nothing about this passenger
+            const absent = l.status === 'no_show';
             return (
               <div key={l.id} className="rounded-lg bg-gray-50 px-4 py-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2 mb-1">
                   <span className="font-semibold text-gray-900">{LEG_LABEL[l.leg]}</span>
                   <span className="text-gray-600">on {l.trip?.trip_number}</span>
-                  <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${ts.cls}`}>{ts.label}</span>
+                  {!absent && <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${ts.cls}`}>{ts.label}</span>}
                   <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${ls.cls}`}>{ls.label}</span>
                 </div>
-                {pickup && (
+                {absent && (
+                  <div className="space-y-1">
+                    <p className="text-red-700 font-medium flex items-start gap-1.5"><UserX className="w-4 h-4 mt-0.5 shrink-0" />
+                      The driver marked the passenger absent at the pickup{pickup?.done_at ? ` on ${IST_DATE_TIME(pickup.done_at)}` : ''}.
+                    </p>
+                    <p className="text-gray-700">
+                      The passenger did not travel in this car{l.leg === 'out' ? ', so the request was cancelled' : ''}.
+                      {mine && ' Contact the Transport Office if this is wrong.'}
+                    </p>
+                    {pickup?.address && <p className="text-gray-500">Pickup point: {pickup.address.split(',').slice(0, 2).join(',')}</p>}
+                  </div>
+                )}
+                {!absent && pickup && (
                   <p className="text-gray-700 flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-green-600" />
                     Pickup {pickup.done_at ? `at ${IST_DATE_TIME(pickup.done_at)}` : `around ${IST_DATE_TIME(pickup.planned_at)}`}
                     <span className="text-gray-500 truncate">· {pickup.address?.split(',').slice(0, 2).join(',')}</span>
                   </p>
                 )}
-                {drop && (
+                {!absent && drop && (
                   <p className="text-gray-700 flex items-center gap-1.5"><Flag className="w-3.5 h-3.5 text-red-600" />
                     Drop {drop.done_at ? `at ${IST_DATE_TIME(drop.done_at)}` : `around ${IST_DATE_TIME(drop.planned_at)}`}
                     <span className="text-gray-500 truncate">· {drop.address?.split(',').slice(0, 2).join(',')}</span>
                   </p>
                 )}
-                {l.leg === 'out' && l.trip?.waits && l.trip?.status !== 'completed' && <p className="text-xs text-amber-700 mt-1">The car waits for you for the return.</p>}
+                {!absent && l.leg === 'out' && l.trip?.waits && l.trip?.status !== 'completed' && <p className="text-xs text-amber-700 mt-1">The car waits for you for the return.</p>}
                 {l.trip?.status === 'completed' && l.trip.meter_km != null && l === lastOnTrip(l.trip_id) && (
                   <p className="text-xs text-gray-600 mt-1.5 border-t border-gray-200 pt-1.5">{splitNote(l, sharedWith[l.trip_id])}</p>
                 )}

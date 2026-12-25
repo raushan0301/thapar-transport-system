@@ -7,7 +7,7 @@ import {
   Users, BadgeCheck, ClipboardList, Route, XCircle, ChevronDown
 } from 'lucide-react';
 import useDriverTrips from '../../utils/useDriverTrips';
-import { guestOf } from '../../utils/driverLog';
+import { getDriverLog, guestOf } from '../../utils/driverLog';
 import { orderDriverTrips } from '../../utils/driverTripOrder';
 import DriverTripModal from '../../components/driver/DriverTripModal';
 import CallLink from '../../components/driver/CallLink';
@@ -155,7 +155,7 @@ const TripCard = ({ trip, group, cars, setShowCompletionForm }) => {
           {isOff && (
             <div className="flex items-center gap-2 px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl">
               <XCircle className="w-4 h-4 text-gray-400 flex-shrink-0" />
-              <span className="text-xs font-bold text-gray-600">You do not have to drive this trip</span>
+              <span className="text-xs font-bold text-gray-600">{(trip.current_status === 'cancelled' && getDriverLog(trip)?.remarks) || 'You do not have to drive this trip'}</span>
             </div>
           )}
           {cars.length > 0 && (

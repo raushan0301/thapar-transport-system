@@ -111,13 +111,13 @@ export const countSharedTrips = async () => {
 export const tripFigures = (t) => {
   const meter = Number(t.meter_km) || 0;
   const rode = (t.legs || []).filter((l) => RODE.includes(l.status));
-  const noShows = (t.legs || []).filter((l) => l.status === 'no_show');
+  const absent = (t.legs || []).filter((l) => l.status === 'no_show');
   // The rate it was billed at (set when a requester confirms), if any has confirmed
   const billedAt = rode.find((l) => l.request?.rate_per_km != null)?.request?.rate_per_km;
   const rate = billedAt == null ? null : Number(billedAt);
   const sum = (kind) => (t.expenses || []).filter((e) => kind(e.kind)).reduce((n, e) => n + (Number(e.amount) || 0), 0);
   return {
-    meter, rode, noShows, rate,
+    meter, rode, absent, rate,
     amount: rate == null ? null : round2(meter * rate),
     litres: round2((t.expenses || []).filter((e) => e.kind === 'fuel').reduce((n, e) => n + (Number(e.litres) || 0), 0)),
     fuelAmount: round2(sum((k) => k === 'fuel')),
@@ -140,7 +140,7 @@ export const sharedTripRows = (trips) => trips.map((t, idx) => {
     'Rate (₹/km)': f.rate ?? '—',
     'Bill (₹)': f.amount ?? '—',
     'Requests': f.rode.map((l) => `${l.request?.request_number} ${l.request?.user?.full_name || ''} (${LEG_LABEL[l.leg]})`).join('; ') || '—',
-    'No-shows': f.noShows.map((l) => l.request?.request_number).join(', ') || 'None',
+    'Absent at Pickup': f.absent.map((l) => l.request?.request_number).join(', ') || 'None',
     'Car Waited for Return': t.waits ? 'Yes' : 'No',
     'Fuel (L)': f.litres || '—',
     'Fuel (₹)': f.fuelAmount || '—',

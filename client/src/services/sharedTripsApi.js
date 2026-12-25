@@ -67,6 +67,6 @@ export const LEG_STATUS = {
   planned: { label: 'Waiting', cls: 'bg-gray-100 text-gray-700' },
   aboard: { label: 'On board', cls: 'bg-green-100 text-green-800' },
   dropped: { label: 'Dropped', cls: 'bg-blue-100 text-blue-800' },
-  no_show: { label: 'No-show', cls: 'bg-red-100 text-red-700' },
+  no_show: { label: 'Passenger Absent', cls: 'bg-red-100 text-red-700' },
   cancelled: { label: 'Removed', cls: 'bg-gray-100 text-gray-500' },
 };

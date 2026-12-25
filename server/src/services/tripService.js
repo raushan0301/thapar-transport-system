@@ -90,11 +90,11 @@ const closeFinishedRequests = async (requestIds) => {
 
         const cars = carsRiddenIn(legs);
         if (!cars.length) {
-            // Never travelled (no-show): nothing to confirm
+            // Never travelled (absent at the pickup): nothing to confirm
             // eslint-disable-next-line no-await-in-loop
             await db.from('transport_requests').update({
                 current_status: 'cancelled',
-                driver_remarks: 'Passenger was not at the pickup point (no-show)',
+                driver_remarks: 'Passenger was absent at the pickup point',
                 updated_at: new Date().toISOString(),
             }).eq('id', requestId);
             continue;

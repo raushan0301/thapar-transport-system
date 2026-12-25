@@ -6,6 +6,9 @@
 
 const MARKER = '--- [DRIVER LOG] ---';
 
+// Requests cancelled before 25 December 2026 say "no-show"
+const inPlainWords = (remarks) => remarks?.replace(/^(Not|Passenger was not) at the pickup point \(no-show\)/, 'Passenger was absent at the pickup point') ?? null;
+
 const hasValue = (value) => value !== null && value !== undefined && value !== '';
 
 /** The purpose as the requester wrote it, without any driver log after it. */
@@ -37,9 +40,9 @@ export const getDriverLog = (request) => {
 
   const fuel = hasValue(request.fuel_consumed) ? request.fuel_consumed : find(/^Fuel:\s*([\d.]+)L/m);
   const tolls = hasValue(request.tolls_parking) ? request.tolls_parking : find(/^Tolls\/Parking:\s*₹?([\d.]+)/m);
-  const remarks = hasValue(request.driver_remarks)
+  const remarks = inPlainWords(hasValue(request.driver_remarks)
     ? request.driver_remarks
-    : find(/^Driver Remarks:\s*([\s\S]*?)(?:\nOdometer: [\d.]+ - [\d.]+)?$(?![\s\S])/m);
+    : find(/^Driver Remarks:\s*([\s\S]*?)(?:\nOdometer: [\d.]+ - [\d.]+)?$(?![\s\S])/m));
 
   return [fuel, tolls, remarks].some(hasValue) ? { fuel, tolls, remarks } : null;
 };

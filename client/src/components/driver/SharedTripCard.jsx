@@ -40,6 +40,8 @@ const Stop = ({ trip, stop, leg, index, isNext, locked, onChanged }) => {
     setBusy(true);
     try { await fn(); toast.success(message); setOtp(''); onChanged(); } catch (err) { toast.error(err.message); } finally { setBusy(false); }
   };
+  const doneText = leg.status !== 'no_show' ? `Done ${IST_TIME(stop.done_at)}`
+    : stop.kind === 'pickup' ? `Marked absent at ${IST_TIME(stop.done_at)}` : 'Not needed, the passenger was absent';
   const canPick = running && !locked && stop.kind === 'pickup' && leg.status === 'planned';
   const canDrop = running && stop.kind === 'drop' && leg.status === 'aboard';
 
@@ -56,7 +58,7 @@ const Stop = ({ trip, stop, leg, index, isNext, locked, onChanged }) => {
           </p>
           {guest && <p className="text-sm font-semibold text-indigo-700 mt-0.5 flex items-center gap-1.5"><User className="w-4 h-4 shrink-0" />Guest: {guest.name}</p>}
           <p className="text-xs text-gray-600 mt-0.5">{stop.address || `${stop.lat.toFixed(5)}, ${stop.lng.toFixed(5)}`}</p>
-          <p className="text-xs text-gray-500 mt-0.5">{done ? `Done ${IST_TIME(stop.done_at)}` : `Planned ${otherDay(stop.planned_at, trip.trip_date) ? IST_DATE_TIME(stop.planned_at) : IST_TIME(stop.planned_at)}`}</p>
+          <p className="text-xs text-gray-500 mt-0.5">{done ? doneText : `Planned ${otherDay(stop.planned_at, trip.trip_date) ? IST_DATE_TIME(stop.planned_at) : IST_TIME(stop.planned_at)}`}</p>
           {!done && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs font-semibold">
               <a href={mapsLink(stop)} target="_blank" rel="noreferrer" className="text-blue-600 flex items-center gap-1 py-1"><Navigation className="w-3.5 h-3.5" />Navigate</a>
@@ -77,10 +79,11 @@ const Stop = ({ trip, stop, leg, index, isNext, locked, onChanged }) => {
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}Picked up
           </button>
           <button disabled={busy} onClick={() => {
-            const note = window.prompt(`Mark ${leg.requester} as not there? The Transport Office is told. Note (optional):`, '');
-            if (note !== null) act(() => markNoShow(trip.id, stop.id, note), 'Marked absent');
+            const result = leg.leg === 'out' ? 'Their request will be cancelled.' : 'They will not travel back in this car.';
+            const note = window.prompt(`Mark ${leg.requester} absent? Do this only if you waited and they did not come. ${result} They and the Transport Office are told.\n\nNote (optional):`, '');
+            if (note !== null) act(() => markNoShow(trip.id, stop.id, note), 'Passenger marked absent');
           }} className="px-3 py-2.5 border border-red-300 text-red-700 rounded-xl text-sm font-bold flex items-center gap-1.5">
-            <UserX className="w-4 h-4" />Not there
+            <UserX className="w-4 h-4" />Passenger absent
           </button>
         </div>
       )}
