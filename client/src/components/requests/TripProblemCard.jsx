@@ -16,7 +16,7 @@ const TripProblemCard = ({ request, role, onDone }) => {
             <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" /> The requester reported a problem
           </h2>
           {request.completion_issue && <p className="text-sm text-red-900 mt-1 break-words">"{request.completion_issue}"</p>}
-          <p className="text-sm text-gray-700 mt-1">Check the driver's trip log below, then correct and complete the trip. The vehicle and driver stay booked until you do.</p>
+          <p className="text-sm text-gray-700 mt-1">Check the driver's trip log below, then correct and complete the trip.</p>
         </div>
         <Button variant="danger" icon={CheckCircle2} onClick={() => setOpen(true)} className="shrink-0">Resolve &amp; Complete</Button>
       </div>

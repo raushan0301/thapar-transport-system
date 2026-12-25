@@ -154,7 +154,7 @@ const AuditLogs = () => {
 
       }
 
-      // DONE statuses: TravelCompletion.jsx writes 'completed', some flows write 'travel_completed'
+      // DONE statuses: finished by the driver ('travel_completed'), then confirmed or settled ('completed')
       const DONE_STATUSES = ['completed', 'travel_completed', 'closed'];
       const totalApprovals  = approvals.filter(a => a.action === 'approved').length;
       const totalRejections = approvals.filter(a => a.action === 'rejected').length;
@@ -437,7 +437,7 @@ const AuditLogs = () => {
             },
             {
               title: 'Trips Completed',
-              tip: 'Requests where the vehicle was returned and meter readings were logged via Travel Completion. Status set to \'completed\'.',
+              tip: 'Trips the driver has finished, with the closing meter reading. Most are also confirmed by the requester.',
               value: rawStats.completed,
               icon: Truck,
               grad: 'from-teal-500 to-cyan-600', shadow: 'shadow-teal-500/20', text: 'text-teal-600'

@@ -5,6 +5,7 @@ import DashboardLayout from '../../components/layout/DashboardLayout';
 import Button from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
 import Loader from '../../components/common/Loader';
+import TripsToSettle from '../../components/requests/TripsToSettle';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
@@ -52,7 +53,7 @@ const AdminDashboard = () => {
       case 'assign_vehicle':
         return query.eq('current_status', 'approved_awaiting_vehicle');
       case 'on_duty':
-        return query.eq('current_status', 'vehicle_assigned');
+        return query.in('current_status', ['vehicle_assigned', 'in_progress']);
       case 'completed_today':
         return query.eq('current_status', 'completed').or(
           `and(updated_at.gte.${filterValue(start)},updated_at.lt.${filterValue(end)}),` +
@@ -201,7 +202,7 @@ const AdminDashboard = () => {
       color: 'indigo',
       shadowColor: 'shadow-indigo-500/50',
       classes: getColorClasses('indigo'),
-      path: '/admin/travel-completion'
+      path: '/admin/live-fleet'
     },
     {
       id: 'today_schedule',
@@ -230,6 +231,8 @@ const AdminDashboard = () => {
             Overview of transport operations and live task tracking
           </p>
         </div>
+
+        <div onClick={(e) => e.stopPropagation()}><TripsToSettle /></div>
 
         {/* Stats Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
@@ -387,9 +390,9 @@ const AdminDashboard = () => {
                     color: 'blue'
                   },
                   {
-                    title: 'Complete Trips',
-                    subtitle: 'Mileage & Fuel Logs',
-                    path: '/admin/travel-completion',
+                    title: 'Live Fleet',
+                    subtitle: 'Cars On The Road',
+                    path: '/admin/live-fleet',
                     color: 'green'
                   },
                   {

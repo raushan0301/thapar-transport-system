@@ -114,7 +114,7 @@ const disputeTrip = async (db, trip, note) => {
     await notify(db, admins.map((id) => ({
         user_id: id,
         title: 'Problem Reported on a Trip',
-        message: `The requester reported a problem with trip ${data.request_number}: "${note}". Please check it in Travel Completion.`,
+        message: `The requester reported a problem with trip ${data.request_number}: "${note}". Open the request, check the trip and complete it.`,
         type: 'info',
         related_request_id: data.id,
     })));

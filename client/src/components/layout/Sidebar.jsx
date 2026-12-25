@@ -29,7 +29,7 @@ const Sidebar = ({ isOpen, onClose }) => {
     headPending: 0,
     adminPending: 0,
     vehicleAssignment: 0,
-    travelCompletion: 0,
+    tripProblems: 0,
     registrarPending: 0
   });
 
@@ -54,12 +54,12 @@ const Sidebar = ({ isOpen, onClose }) => {
 
         if (profile.role === ROLES.ADMIN) {
           const { count: vehicleCount } = await supabase.from('transport_requests').select('*', { count: 'exact', head: true }).eq('current_status', 'approved_awaiting_vehicle');
-          const { count: travelCount } = await supabase.from('transport_requests').select('*', { count: 'exact', head: true }).eq('current_status', 'trip_disputed');
+          const { count: problemCount } = await supabase.from('transport_requests').select('*', { count: 'exact', head: true }).eq('current_status', 'trip_disputed');
           
           setCounts(prev => ({
             ...prev,
             vehicleAssignment: vehicleCount || 0,
-            travelCompletion: travelCount || 0
+            tripProblems: problemCount || 0
           }));
         }
 
@@ -122,12 +122,12 @@ const Sidebar = ({ isOpen, onClose }) => {
 
     if (role === ROLES.ADMIN) {
       return [
-        ...commonItems,
+        // Trips with a reported problem are settled on the dashboard
+        { name: 'Dashboard', path: '/dashboard', icon: Home, badge: counts.tripProblems },
         { name: 'New Request', path: '/new-request', icon: FileText },
         { name: 'My Requests', path: '/my-requests', icon: Clock },
         { name: 'Vehicle Assignment', path: '/admin/vehicle-assignment', icon: Car, badge: counts.vehicleAssignment },
         { name: 'Live Fleet', path: '/admin/live-fleet', icon: Radar },
-        { name: 'Travel Completion', path: '/admin/travel-completion', icon: XCircle, badge: counts.travelCompletion },
         { name: 'Vehicle Management', path: '/admin/vehicles', icon: Car },
         { name: 'User Management', path: '/admin/users', icon: Users },
         { name: 'Departments', path: '/admin/departments', icon: Building },

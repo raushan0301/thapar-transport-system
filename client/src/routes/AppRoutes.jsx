@@ -38,7 +38,6 @@ const HeadApprovalHistory = lazyPage(() => import('../pages/head/ApprovalHistory
 // Admin Pages
 const AdminDashboard = lazyPage(() => import('../pages/admin/AdminDashboard'));
 const VehicleAssignment = lazyPage(() => import('../pages/admin/VehicleAssignment'));
-const TravelCompletion = lazyPage(() => import('../pages/admin/TravelCompletion'));
 const LiveFleet = lazyPage(() => import('../pages/admin/LiveFleet'));
 const VehicleManagement = lazyPage(() => import('../pages/admin/VehicleManagement'));
 const UserManagement = lazyPage(() => import('../pages/admin/UserManagement'));
@@ -62,7 +61,7 @@ const requestPages = [NewRequest, MyRequests, RequestDetails];
 const PAGES_BY_ROLE = {
   [ROLES.USER]: [UserDashboard, ...requestPages],
   [ROLES.HEAD]: [HeadDashboard, HeadPendingApprovals, HeadApprovalHistory, ...requestPages],
-  [ROLES.ADMIN]: [AdminDashboard, VehicleAssignment, TravelCompletion, UserManagement, ...requestPages],
+  [ROLES.ADMIN]: [AdminDashboard, VehicleAssignment, UserManagement, ...requestPages],
   [ROLES.REGISTRAR]: [RegistrarDashboard, RegistrarPendingApprovals, RegistrarApprovalHistory, ...requestPages],
   [ROLES.DRIVER]: [DriverDashboard, MyAssignments, DriverProfile],
 };
@@ -295,7 +294,8 @@ const AppRoutes = () => {
         element={
           <PrivateRoute>
             <RoleRoute allowedRoles={[ROLES.ADMIN]}>
-              <TravelCompletion />
+              {/* That page was removed; reported problems are settled on the dashboard */}
+              <Navigate to="/dashboard" replace />
             </RoleRoute>
           </PrivateRoute>
         }

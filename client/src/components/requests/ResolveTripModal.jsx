@@ -14,7 +14,7 @@ import { tripsKm } from '../../utils/tripBill';
 /**
  * The Admin settles a trip whose requester reported a problem: checks the reading and
  * rate, then completes it, which frees the vehicle and driver.
- * Used on Travel Completion and on the request page a notification opens.
+ * Used on the Admin's dashboard and on the request page a notification opens.
  * request: the request row, with user {full_name} and vehicle {vehicle_number}
  */
 const ResolveTripModal = ({ request, onClose, onDone }) => {
@@ -193,32 +193,35 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
         related_request_id: request.id
       });
 
-      // Mark vehicle as available
-      const { error: vehicleError } = await supabase
-        .from('vehicles')
-        .update({
-          is_available: true,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', request.vehicle_id);
-
-      if (vehicleError) throw vehicleError;
-
-      // Mark driver as available if registered
-      if (request.driver_id) {
-        const { error: driverError } = await supabase
-          .from('drivers')
+      // A planned trip freed its car and driver when it ended; they may be on another trip by now
+      if (!sharedLegs) {
+        // Mark vehicle as available
+        const { error: vehicleError } = await supabase
+          .from('vehicles')
           .update({
             is_available: true,
-            assigned_vehicle_id: null,
             updated_at: new Date().toISOString()
           })
-          .eq('id', request.driver_id);
+          .eq('id', request.vehicle_id);
 
-        if (driverError) throw driverError;
+        if (vehicleError) throw vehicleError;
+
+        // Mark driver as available if registered
+        if (request.driver_id) {
+          const { error: driverError } = await supabase
+            .from('drivers')
+            .update({
+              is_available: true,
+              assigned_vehicle_id: null,
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', request.driver_id);
+
+          if (driverError) throw driverError;
+        }
       }
 
-      toast.success('Trip completed successfully! Vehicle and Driver are now available.');
+      toast.success(`Trip completed.${sharedLegs ? '' : ' The vehicle and driver are available again.'}`);
 
       // Notify the driver that the trip is completed
       try {
