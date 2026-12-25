@@ -8,17 +8,27 @@ import DashboardLayout from '../../components/layout/DashboardLayout';
 import Footer from '../../components/layout/Footer';
 import Loader from '../../components/common/Loader';
 import { useAuth } from '../../context/AuthContext';
-import { fetchLatestApp, installedApp, downloadApk, formatSize } from '../../services/driverAppInfo';
+import { fetchLatestApp, installedApp, mustReinstall, downloadApk, formatSize } from '../../services/driverAppInfo';
 
 const isAndroid = /Android/i.test(navigator.userAgent);
 const isIPhone = /iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 const INSTALL_STEPS = [
   { title: 'Download', text: 'Tap "Download for Android". If Chrome says the file might be harmful, tap "Download anyway". It is the official TTMS app.' },
+  { title: 'Remove the old app', text: 'Only if this phone has TTMS version 1.0: hold its icon and tap Uninstall. Android can\'t install the new app over that version.' },
   { title: 'Open the file', text: 'Open "ttms-driver.apk" from the notification or the Downloads folder.' },
   { title: 'Allow the install', text: 'Android asks to allow installs from Chrome (or Files). Turn on "Allow from this source", then go back.' },
   { title: 'Install', text: 'Tap Install. If Google Play Protect warns about an unknown app, tap "More details" → "Install anyway".' },
   { title: 'Sign in', text: 'Open TTMS and sign in with your driver account (the same one as the website).' },
+];
+
+// From an app signed with the earlier key. The download comes first: uninstalling closes this page.
+const REINSTALL_STEPS = [
+  'Do this when you have no trip running.',
+  'Tap "Download update" and wait until the download is finished.',
+  'Uninstall this old TTMS app: hold its icon, then tap Uninstall.',
+  'Open "ttms-driver.apk" in your Downloads folder and tap Install.',
+  'Open TTMS, sign in and finish App Setup again.',
 ];
 
 const SETUP = [
@@ -39,6 +49,7 @@ const DriverAppContent = () => {
   }, []);
 
   const updateAvailable = installed && latest && latest.versionCode > installed.versionCode;
+  const reinstall = mustReinstall(installed, latest);
 
   return (
     <div className="max-w-4xl space-y-10">
@@ -66,11 +77,21 @@ const DriverAppContent = () => {
           {updateAvailable && (
             <>
               <p className="text-sm text-gray-700 mt-1">{latest.notes}</p>
+              {reinstall && (
+                <div className="mt-3 text-sm text-gray-800">
+                  <p className="font-bold">This time the old app must be uninstalled first (only once):</p>
+                  <ol className="mt-1 list-decimal pl-5 space-y-1">
+                    {REINSTALL_STEPS.map((step) => <li key={step}>{step}</li>)}
+                  </ol>
+                </div>
+              )}
               <button type="button" onClick={() => downloadApk(latest)}
                 className="mt-3 inline-flex items-center gap-2 px-5 py-2.5 bg-amber-600 text-white rounded-xl font-bold">
                 <Download className="w-4 h-4" /> Download update
               </button>
-              <p className="text-xs text-gray-500 mt-2">It opens in your browser. Install it over this app; you stay signed in.</p>
+              <p className="text-xs text-gray-500 mt-2">
+                {reinstall ? 'It downloads in your browser.' : 'It opens in your browser. Install it over this app; you stay signed in.'}
+              </p>
             </>
           )}
         </div>
