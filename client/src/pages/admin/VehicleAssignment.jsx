@@ -8,7 +8,7 @@ import Loader from '../../components/common/Loader';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
 import { createNotification } from '../../services/requestService';
-import { Truck, Search, X, Check } from 'lucide-react';
+import { AlertTriangle, Truck, Search, X, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import SharedTripsPanel from '../../components/trips/SharedTripsPanel';
@@ -214,6 +214,16 @@ const VehicleAssignment = () => {
     }
   };
 
+  // After a trip on the same route was cancelled: everyone on it, planned again with the new request
+  const replanTogether = async (keys) => {
+    setPlanKeys(null);
+    await fetchData(); // its vehicle and driver are free again
+    const data = await journeys.current?.catch(() => null);
+    const waiting = keys.filter((k) => data?.open.some((l) => l.key === k));
+    if (waiting.length === keys.length) setPlanKeys(keys);
+    else toast.error('Could not open everyone together. Use "Assign Vehicle" on one request and add the others.');
+  };
+
   // "Assign Vehicle" on a request page (also from a notification) lands here with ?request=<id>:
   // open the same window
   useEffect(() => {
@@ -402,6 +412,11 @@ const VehicleAssignment = () => {
                       <div className="flex flex-wrap gap-1 mt-1">
                         {req.journey === 'return' && <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-blue-100 text-blue-800">Return {formatDate(req.return_date)} {req.return_time?.slice(0, 5)}</span>}
                         {req.share_ok === false && <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-amber-100 text-amber-800">No sharing</span>}
+                        {openData?.same_route?.[`${req.id}:out`]?.map((t) => (
+                          <span key={t.trip_id} className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-red-100 text-red-800 inline-flex items-center gap-1 whitespace-nowrap">
+                            <AlertTriangle className="w-3 h-3 shrink-0" />Same route as {t.trip_number}
+                          </span>
+                        ))}
                       </div>
                     </td>
                     <td className="px-4 py-4 text-gray-900">{req.user?.full_name}</td>
@@ -441,11 +456,13 @@ const VehicleAssignment = () => {
           key={planKeys.join()}
           initialKeys={planKeys}
           open={openData?.open || []}
+          sameRoute={openData?.same_route}
           initialTypes={Object.fromEntries(requests.filter((r) => r.trip_type).map((r) => [r.id, r.trip_type]))}
           vehicles={vehicles}
           drivers={drivers}
           onClose={() => setPlanKeys(null)}
           onCreated={() => { setPlanKeys(null); fetchData(); }}
+          onReplan={replanTogether}
         />
       )}
 

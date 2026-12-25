@@ -5,6 +5,7 @@ import Button from '../common/Button';
 import SelectBox from '../common/SelectBox';
 import TripTypeChoice from '../requests/TripTypeChoice';
 import DriverSelect from './DriverSelect';
+import SameRouteAlert from './SameRouteAlert';
 import { planSharedTrip, createSharedTrip, IST_DATE_TIME, LEG_LABEL } from '../../services/sharedTripsApi';
 
 // Within the limits for sharing: extra km, pickup time and length of the ride
@@ -18,7 +19,7 @@ const rideDelay = (min) => (min >= 120 ? `${Math.round(min / 60)} h` : `${min} m
  * the Admin can move stops), the vehicle and the driver. Shows each person's extra km
  * against their limit, how late their pickup is and how much longer their ride takes.
  */
-const TripPlanModal = ({ initialKeys, initialTypes = {}, open, vehicles, drivers, onClose, onCreated }) => {
+const TripPlanModal = ({ initialKeys, initialTypes = {}, open, sameRoute = {}, vehicles, drivers, onClose, onCreated, onReplan }) => {
   const [keys, setKeys] = useState(initialKeys);
   const [order, setOrder] = useState(null); // null = let the planner choose
   const [plan, setPlan] = useState(null);
@@ -97,6 +98,9 @@ const TripPlanModal = ({ initialKeys, initialTypes = {}, open, vehicles, drivers
   const people = new Set(keys.map((k) => byKey[k]?.request_id || k)).size;
   const shared = people > 1;
   const outwards = keys.map((k) => byKey[k]).filter((l) => l?.leg === 'out');
+  // Planned cars going the same way as the one request being given a car
+  const alone = outwards.length === 1 && !shared ? outwards[0] : null;
+  const alreadyGoing = (alone && sameRoute[alone.key]) || [];
   // The driver's licence has to last until the final stop
   const lastStop = plan?.stops?.[plan.stops.length - 1]?.planned_at;
   const lastDay = lastStop && new Date(lastStop).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -113,6 +117,12 @@ const TripPlanModal = ({ initialKeys, initialTypes = {}, open, vehicles, drivers
         </div>
 
         <div className="p-5 space-y-5">
+          {alreadyGoing.length > 0 && (
+            <SameRouteAlert trips={alreadyGoing} request={alone} tripType={tripTypes[alone.request_id] || 'official'}
+              hasReturn={open.some((l) => l.key === `${alone.request_id}:return`)}
+              onAdded={onCreated} onReplan={(trip) => onReplan([...trip.keys, ...keys])} />
+          )}
+
           {/* Journeys on this trip */}
           <div>
             <h3 className="font-semibold text-gray-900 mb-2">{shared ? `Passengers (${people})` : `Journeys (${keys.length})`}</h3>
@@ -143,7 +153,7 @@ const TripPlanModal = ({ initialKeys, initialTypes = {}, open, vehicles, drivers
             </div>
             {addable.length > 0 && (
               <div className="flex gap-2 mt-3">
-                <select value={adding} onChange={(e) => setAdding(e.target.value)} className="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                <select value={adding} onChange={(e) => setAdding(e.target.value)} className="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg text-sm">
                   <option value="">Add another journey to this car…</option>
                   {addable.map((l) => (
                     <option key={l.key} value={l.key}>

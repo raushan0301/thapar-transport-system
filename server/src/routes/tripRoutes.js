@@ -187,9 +187,11 @@ router.get('/open', handle(async (req, res) => {
         const [out, back] = planner.legsOfRequest(r);
         return out && back && !taken[back.key] ? [r.id, out, back] : null;
     }).filter(Boolean);
-    const [suggestions, waitList] = await Promise.all([
+    const [suggestions, waitList, sameRoute] = await Promise.all([
         planner.suggestGroups(open, { maxSeats }),
         Promise.all(waitFor.map(([, out, back]) => planner.waitAdvice(out, back))),
+        // A warning only: the page still works without it
+        sameRouteTrips(open, planned || []).catch((err) => { logger.error('Looking for trips on the same route failed:', err.message); return {}; }),
     ]);
     const waits = Object.fromEntries(waitFor.map(([id], i) => [id, waitList[i]]));
 
@@ -211,6 +213,7 @@ router.get('/open', handle(async (req, res) => {
         no_pins: relevant.filter((r) => r.journey === 'return' && planner.legsOfRequest(r).length === 0)
             .map((r) => ({ request_id: r.id, request_number: r.request_number })),
         suggestions,
+        same_route: sameRoute,
         wait_advice: waits,
         trips: (planned || []).map((t) => {
             const legs = (tripLegs || []).filter((l) => l.trip_id === t.id);
@@ -523,6 +526,8 @@ const areaOf = (address) => {
     return parts.slice(-2).join(', ') || null;
 };
 
+const NO_SEAT = 'no seat left';
+
 // Would one more journey fit this planned trip? Re-plans the whole trip with it.
 const tryJoin = async (trip, journeys, extra, capacity) => {
     const seats = (Number(capacity) || 1) - 1;
@@ -532,13 +537,90 @@ const tryJoin = async (trip, journeys, extra, capacity) => {
     } catch (err) {
         return { ok: false, reason: err.message };
     }
-    if (peakSeats(plan) > seats) return { ok: false, reason: 'no seat left', plan };
+    if (peakSeats(plan) > seats) return { ok: false, reason: NO_SEAT, plan };
     if (!plan.ok) return { ok: false, reason: 'it would make a ride too long or too late', plan };
     return { ok: true, plan, seats_left: seats - peakSeats(plan) };
 };
 
 const JOIN_SEARCH_MIN = 90;   // trips starting this close to the person's time are tried
 const JOIN_MAX_TRIPS = 8;
+
+/**
+ * Planned cars that already go the way of a request waiting for one, at about the same time,
+ * so the Admin does not send a second car: { 'request:out': [trip, …] }, the nearest in time
+ * first. The new pickup may be anywhere along the way. `fits` says whether the request can
+ * simply be added; if not, `problem` is what stands in the way: no seats, or the passenger
+ * who would be picked up late, ride much longer or travel too far round.
+ */
+const SAME_WAY_RATIO = 0.1; // extra km up to a tenth of someone's own trip still is the same way
+const problemOf = (plan, nameOf) => {
+    const late = plan.legs.map((l) => (l.late_minutes >= l.held_minutes
+        ? { kind: 'late', minutes: l.late_minutes, who: nameOf(l.key) }
+        : { kind: 'longer', minutes: l.held_minutes, who: nameOf(l.key) }))
+        .sort((a, b) => b.minutes - a.minutes)[0];
+    if (late.minutes > planner.RULES.TIME_WINDOW_MIN) return late;
+    const round = plan.legs.filter((l) => !l.within_limit).sort((a, b) => b.extra_km - a.extra_km)[0];
+    // Neither: one car could only do them one after the other
+    return round ? { kind: 'detour', km: Math.round(round.extra_km), who: nameOf(round.key) } : { kind: 'apart' };
+};
+const sameRouteTrips = async (open, planned) => {
+    const loaded = {};
+    const journeysOf = (id) => { loaded[id] = loaded[id] || tripJourneys(id); return loaded[id]; };
+    const alone = (plan) => plan.legs.reduce((sum, l) => sum + l.solo_km, 0);
+    const compare = async (leg, trip, gap) => {
+        const { legs, requests, journeys } = await journeysOf(trip.id);
+        if (!journeys.length || journeys.length !== legs.length) return null;
+        // The times left out: only whether they go the same way
+        const route = await planner.planTrip([...journeys, leg].map((l) => ({ ...l, at: null })));
+        if (route.total_km >= alone(route) || route.legs.some((l) => l.extra_km > Math.max(l.allowed_extra_km, SAME_WAY_RATIO * l.solo_km))) return null;
+
+        const seats = (Number(trip.vehicle?.capacity) || 1) - 1;
+        const fit = await tryJoin(trip, journeys, [leg], trip.vehicle?.capacity);
+        if (!fit.plan) return null;
+        const together = fit.ok && fit.plan.total_km < alone(fit.plan); // not one after the other
+        const nameOf = (key) => { const j = [...journeys, leg].find((x) => x.key === key); return `${j.requester || 'The passenger'} (${j.request_number})`; };
+        const problem = together ? null : fit.reason === NO_SEAT ? { kind: 'seats' } : problemOf(fit.plan, nameOf);
+        // Near in time: by its start, or by when it passes this pickup
+        if (problem && Math.abs(gap) > JOIN_SEARCH_MIN && !(problem.minutes <= JOIN_SEARCH_MIN)) return null;
+        const going = journeys.filter((j) => j.leg === 'out');
+        const people = going.length ? going : journeys;
+        const pickup = together ? fit.plan.stops.find((s) => s.key === leg.key && s.kind === 'pickup') : null;
+        return {
+            trip_id: trip.id, trip_number: trip.trip_number, trip_date: trip.trip_date, start_time: trip.start_time.slice(0, 5),
+            gap_minutes: gap,
+            vehicle: trip.vehicle && { vehicle_number: trip.vehicle.vehicle_number, vehicle_type: trip.vehicle.vehicle_type },
+            driver: trip.driver?.full_name || null,
+            seats, seats_taken: people.reduce((sum, j) => sum + j.persons, 0),
+            fits: together,
+            problem,
+            pickup_at: pickup?.planned_at || null,
+            keys: journeys.map((j) => j.key),
+            passengers: requests.map((r) => ({ request_number: r.request_number, requester: r.user?.full_name || null, share_ok: r.share_ok !== false })),
+        };
+    };
+    const found = {};
+    const waiting = planned.filter((t) => t.status === 'planned');
+    const outward = open.filter((l) => l.leg === 'out' && l.at);
+    if (!waiting.length || !outward.length) return found;
+    const { data: stops, error } = await db.from('trip_stops').select('trip_id, planned_at').in('trip_id', waiting.map((t) => t.id));
+    if (error) throw error;
+    // Minutes from this request to the start of a trip, and to its last stop
+    const minutesTo = (time, leg) => Math.round((new Date(time) - leg.at) / 60000);
+    const lastStop = (t) => stops.filter((s) => s.trip_id === t.id && s.planned_at).map((s) => s.planned_at).sort((a, b) => new Date(b) - new Date(a))[0];
+    await Promise.all(outward.map(async (leg) => {
+        const near = waiting
+            .map((t) => {
+                const gap = minutesTo(`${t.trip_date}T${t.start_time.slice(0, 5)}:00+05:30`, leg);
+                return { t, gap, end: lastStop(t) ? minutesTo(lastStop(t), leg) : gap };
+            })
+            .filter(({ gap, end }) => gap <= JOIN_SEARCH_MIN && (gap >= -JOIN_SEARCH_MIN || end >= 0))
+            .sort((a, b) => Math.abs(a.gap) - Math.abs(b.gap))
+            .slice(0, JOIN_MAX_TRIPS);
+        const hits = (await Promise.all(near.map(({ t, gap }) => compare(leg, t, gap)))).filter(Boolean);
+        if (hits.length) found[leg.key] = hits;
+    }));
+    return found;
+};
 
 /**
  * For New Request: planned shared cars this journey could join. Shows no names or
@@ -644,14 +726,17 @@ router.post('/:id/add-request', handle(async (req, res) => {
     const { data: vehicle } = await db.from('vehicles').select('id, vehicle_number, capacity').eq('id', trip.vehicle_id).maybeSingle();
     const fit = await tryJoin(trip, journeys, picked, vehicle?.capacity);
     if (!fit.ok) {
-        await db.from('transport_requests').update({ join_trip_id: null }).eq('id', requestId);
-        await notify([{
-            user_id: request.user_id,
-            title: 'Shared Car Not Available',
-            message: `${request.request_number} could not join ${trip.trip_number} (${fit.reason}). It will be given a vehicle as usual.`,
-            type: 'info',
-            related_request_id: requestId,
-        }]);
+        // Only someone who asked for this car is told that they did not get it
+        if (request.join_trip_id) {
+            await db.from('transport_requests').update({ join_trip_id: null }).eq('id', requestId);
+            await notify([{
+                user_id: request.user_id,
+                title: 'Shared Car Not Available',
+                message: `${request.request_number} could not join ${trip.trip_number} (${fit.reason}). It will be given a vehicle as usual.`,
+                type: 'info',
+                related_request_id: requestId,
+            }]);
+        }
         return fail(res, 409, `Does not fit ${trip.trip_number}: ${fit.reason}. The request now waits for a vehicle as usual.`);
     }
     const { plan } = fit;
