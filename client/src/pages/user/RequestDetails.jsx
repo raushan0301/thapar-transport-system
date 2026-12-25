@@ -20,6 +20,7 @@ import api from '../../services/api';
 import DriverLogCard from '../../components/common/DriverLogCard';
 import { canEditRequest } from '../../utils/constants';
 import { stripDriverLog } from '../../utils/driverLog';
+import useAutoRefresh from '../../utils/useAutoRefresh';
 
 const RequestDetails = () => {
   const { id } = useParams();
@@ -37,14 +38,17 @@ const RequestDetails = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, user]);
 
-  const fetchRequestDetails = async () => {
+  // `quiet` keeps the page as it is until the new details arrive
+  const fetchRequestDetails = async ({ quiet = false } = {}) => {
     const fetchId = ++latestFetch.current;
     const isCurrent = () => latestFetch.current === fetchId;
 
-    setLoading(true);
-    setApprovalsLoading(true);
-    setApprovals([]);
-    setAttachments([]);
+    if (!quiet) {
+      setLoading(true);
+      setApprovalsLoading(true);
+      setApprovals([]);
+      setAttachments([]);
+    }
 
     // These two go through our API (to bypass Row Level Security for Registrars), which is
     // slower than the database. Load them alongside the request and fill them in on arrival,
@@ -88,11 +92,21 @@ const RequestDetails = () => {
 
       if (isCurrent()) setRequest(requestData);
     } catch (err) {
-      if (isCurrent()) toast.error('Failed to load request details');
+      if (isCurrent() && !quiet) toast.error('Failed to load request details');
     } finally {
       if (isCurrent()) setLoading(false);
     }
   };
+
+  // Someone else may move the request on while this page is open (the driver finishes, the
+  // requester confirms, the office plans a car): look for a change, and only then reload it
+  useAutoRefresh(async () => {
+    const { data: now } = await supabase.from('transport_requests')
+      .select('current_status, updated_at').eq('id', id).maybeSingle();
+    if (now && (now.current_status !== request.current_status || now.updated_at !== request.updated_at)) {
+      fetchRequestDetails({ quiet: true });
+    }
+  }, Boolean(request) && !loading);
 
   const handleResubmit = () => {
     // Navigate to edit page for rejected request

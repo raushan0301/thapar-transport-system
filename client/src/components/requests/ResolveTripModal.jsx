@@ -6,6 +6,8 @@ import { supabase } from '../../services/supabase';
 import { createNotification } from '../../services/requestService';
 import { useAuth } from '../../context/AuthContext';
 import { getDriverLog } from '../../utils/driverLog';
+import { fetchTripLog } from '../../services/tripService';
+import TripBills, { hasTripBills } from '../common/TripBills';
 
 /**
  * The Admin settles a trip whose requester reported a problem: checks the reading and
@@ -18,6 +20,7 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
   const [completing, setCompleting] = useState(false);
   const [ready, setReady] = useState(false);
   const [requestAttachments, setRequestAttachments] = useState([]);
+  const [bills, setBills] = useState(null); // the driver's receipts and meter photos
   // Set when the request rode on a shared trip (or a trip with a return): its distance is
   // this passenger's share, not a meter reading of its own
   const [sharedLegs, setSharedLegs] = useState(null);
@@ -55,6 +58,8 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
       setReady(true);
     };
     load();
+    fetchTripLog(request.id).then((log) => alive && setBills(log))
+      .catch(() => alive && toast.error('Could not load the receipts and meter photos'));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request.id]);
@@ -328,6 +333,13 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
               </div>
             </div>
           </div>
+
+          {hasTripBills(request, bills) && (
+            <div>
+              <h3 className="font-bold text-gray-900 mb-3">Receipts and meter photos</h3>
+              <TripBills request={request} log={bills} />
+            </div>
+          )}
 
           {/* Completion Form */}
           <div className="space-y-4">

@@ -172,6 +172,48 @@ const closeFinishedRequests = async (requestIds) => {
     return closed;
 };
 
+/**
+ * What the driver recorded on each car trip a request rode on: meter readings with their
+ * photos, remarks, and fuel and charges with receipts. These belong to the car, not to one
+ * request, so `shared_with` says how many other people were in it.
+ */
+const carLogsOf = async (requestId) => {
+    const db = supabaseAdmin;
+    const rode = ['planned', 'aboard', 'dropped'];
+    const { data: legs, error } = await db.from('trip_legs')
+        .select('leg, trip_id, trip:trips(id, trip_number, status, opening_meter, closing_meter, opening_meter_photo, closing_meter_photo, driver_remarks)')
+        .eq('request_id', requestId).in('status', rode).order('leg', { ascending: true }); // outward, then return
+    if (error) throw error;
+    const cars = new Map();
+    (legs || []).forEach((l) => {
+        if (['in_progress', 'completed'].includes(l.trip?.status)) cars.set(l.trip_id, l.trip);
+    });
+    if (!cars.size) return [];
+
+    const ids = [...cars.keys()];
+    const [bills, others] = await Promise.all([
+        db.from('trip_expenses').select('*').in('trip_id', ids).order('created_at', { ascending: true }),
+        db.from('trip_legs').select('trip_id, request_id, persons').in('trip_id', ids).neq('request_id', requestId).in('status', rode),
+    ]);
+    if (bills.error) throw bills.error;
+    if (others.error) throw others.error;
+    return ids.map((id) => {
+        const car = cars.get(id);
+        // People, not journeys: someone going and coming back in this car counts once
+        const people = {};
+        others.data.filter((l) => l.trip_id === id).forEach((l) => { people[l.request_id] = Math.max(people[l.request_id] || 0, l.persons); });
+        return {
+            id, trip_number: car.trip_number, status: car.status,
+            legs: legs.filter((l) => l.trip_id === id).map((l) => l.leg),
+            opening_meter: car.opening_meter, closing_meter: car.closing_meter,
+            opening_meter_photo: car.opening_meter_photo, closing_meter_photo: car.closing_meter_photo,
+            driver_remarks: car.driver_remarks,
+            shared_with: Object.values(people).reduce((n, p) => n + p, 0),
+            expenses: bills.data.filter((e) => e.trip_id === id),
+        };
+    });
+};
+
 // Busy: a shared trip planned or running, or a single (old-style) trip still out on the road.
 // A single trip waiting only for the requester's confirmation is back, so it doesn't count.
 const isBusy = async (column, id) => {
@@ -199,5 +241,5 @@ const freeIfIdle = async (vehicleId, driverId) => {
 };
 
 module.exports = {
-    ACTIVE_LEG, DONE_LEG, loadTrip, requestsInTrips, isInTrip, myDriver, oneLegPerRequest, splitTrip, closeFinishedRequests, freeIfIdle,
+    ACTIVE_LEG, DONE_LEG, loadTrip, requestsInTrips, isInTrip, myDriver, oneLegPerRequest, splitTrip, closeFinishedRequests, carLogsOf, freeIfIdle,
 };

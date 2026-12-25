@@ -1,19 +1,17 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Loader from '../../components/common/Loader';
-import { useAuth } from '../../context/AuthContext';
 import {
   Search, MapPin, Calendar, Clock, CheckCircle2,
   AlertCircle, RefreshCcw, Navigation,
   Users, BadgeCheck, ClipboardList
 } from 'lucide-react';
-import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverService';
+import useDriverTrips from '../../utils/useDriverTrips';
 import { guestOf } from '../../utils/driverLog';
 import DriverTripModal from '../../components/driver/DriverTripModal';
 import CallLink from '../../components/driver/CallLink';
 import SharedTripList from '../../components/driver/SharedTripList';
 import TripsNotLoaded from '../../components/driver/TripsNotLoaded';
-import toast from 'react-hot-toast';
 
 const fmtDate = (d) => {
   if (!d) return '—';
@@ -154,9 +152,7 @@ const TripCard = ({ trip, idx, setShowCompletionForm }) => {
 };
 
 const MyAssignments = () => {
-  const { profile } = useAuth();
-  const [data, setData] = useState(() => getCachedDriverTrips(profile?.id));
-  const [loading, setLoading] = useState(!data);
+  const { data, loading, refresh, reload } = useDriverTrips();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedTripForCompletion, setSelectedTripForCompletion] = useState(null);
@@ -165,20 +161,10 @@ const MyAssignments = () => {
   // Requests on a shared trip (or with a return) are run from the trip's stop list above
   const assignments = (data?.trips || []).filter((t) => !(t.in_shared_trip && ['vehicle_assigned', 'in_progress'].includes(t.current_status)));
 
-  const fetchDriverData = useCallback(async () => {
-    if (!profile) return;
-    try {
-      setData(await fetchDriverTrips(profile.id));
-    } catch (err) {
-      // With nothing to show, the page itself says so (TripsNotLoaded)
-      if (getCachedDriverTrips(profile.id)) toast.error('Could not refresh. Showing the trips from before.', { id: 'driver-trips' });
-    } finally {
-      setLoading(false);
-    }
-  }, [profile]);
-
-  useEffect(() => { fetchDriverData(); }, [fetchDriverData]);
-
+  // Cars' trips with their stops; ones finished in the last week stay, with their bills
+  const carTrips = data?.carTrips || [];
+  const activeCars = carTrips.filter((t) => t.status !== 'completed');
+  const shownCars = { all: carTrips, active: activeCars, done: carTrips.filter((t) => t.status === 'completed') }[statusFilter] || [];
 
   const filtered = assignments.filter(a => {
     const s = searchTerm.toLowerCase();
@@ -195,7 +181,7 @@ const MyAssignments = () => {
   });
 
   const counts = {
-    active: assignments.filter(a => ['vehicle_assigned', 'in_progress'].includes(a.current_status)).length,
+    active: activeCars.length + assignments.filter(a => ['vehicle_assigned', 'in_progress'].includes(a.current_status)).length,
     review: assignments.filter(a => ['travel_completed', 'trip_disputed'].includes(a.current_status)).length,
     done:   assignments.filter(a => a.current_status === 'completed').length,
   };
@@ -211,7 +197,7 @@ const MyAssignments = () => {
 
   if (!data) return (
     <DashboardLayout>
-      <TripsNotLoaded onRetry={() => { setLoading(true); fetchDriverData(); }} />
+      <TripsNotLoaded onRetry={reload} />
     </DashboardLayout>
   );
 
@@ -226,7 +212,7 @@ const MyAssignments = () => {
             <p className="text-sm text-gray-500 mt-0.5">All your trips — active, waiting for confirmation, completed</p>
           </div>
           <button
-            onClick={() => { setLoading(true); fetchDriverData(); }}
+            onClick={reload}
             className="flex items-center gap-2 px-3 py-2 text-sm font-semibold text-gray-600 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 transition-all shadow-sm"
           >
             <RefreshCcw className="w-4 h-4" />
@@ -259,7 +245,7 @@ const MyAssignments = () => {
           </div>
           <div className="flex gap-2 flex-wrap">
             {[
-              { id: 'all',    label: 'All',           count: assignments.length },
+              { id: 'all',    label: 'All',           count: activeCars.length + assignments.length },
               { id: 'active', label: 'Active',        count: counts.active },
               { id: 'review', label: 'Waiting',       count: counts.review },
               { id: 'done',   label: 'Completed',     count: counts.done },
@@ -282,11 +268,11 @@ const MyAssignments = () => {
           </div>
         </div>
 
-        <SharedTripList showDone onChanged={fetchDriverData} />
+        <SharedTripList trips={shownCars} onChanged={refresh} />
 
         {/* ── Trip List ── */}
         <div className="space-y-3">
-          {filtered.length === 0 ? (
+          {filtered.length === 0 && !shownCars.length ? (
             <div className="bg-white rounded-2xl py-16 text-center border border-gray-200 shadow-sm">
               <ClipboardList className="w-10 h-10 mx-auto mb-3 text-gray-200" strokeWidth={1} />
               <p className="text-sm text-gray-400 font-semibold">No assignments found</p>
@@ -313,7 +299,7 @@ const MyAssignments = () => {
           <DriverTripModal
             trip={selectedTripForCompletion}
             onClose={() => setSelectedTripForCompletion(null)}
-            onChanged={fetchDriverData}
+            onChanged={refresh}
           />
         )}
       </DashboardLayout>

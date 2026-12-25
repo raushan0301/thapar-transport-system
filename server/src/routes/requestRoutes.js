@@ -4,6 +4,7 @@ const { supabaseAdmin } = require('../config/database');
 const { verifyToken } = require('../middleware/auth');
 const { isTripHead } = require('../utils/tripHelpers');
 const { confirmTrip, disputeTrip } = require('../utils/tripCompletion');
+const { carLogsOf } = require('../services/tripService');
 
 // GET /api/v1/requests/:requestId/approvals
 // Bypass RLS to fetch all approvals for a specific request
@@ -38,8 +39,9 @@ router.get('/:requestId/approvals', async (req, res) => {
 });
 
 // GET /api/v1/requests/:requestId/expenses
-// Fuel and charges of a trip, for everyone involved in it: whoever asked for it, its
-// head, its driver, the Registrar and the Admin.
+// Fuel and charges of a trip with their receipts, for everyone involved in it: whoever asked
+// for it, its head, its driver, the Registrar and the Admin. A trip planned by the office
+// keeps them with the car, together with the meter photos: those come in `car_trips`.
 router.get('/:requestId/expenses', async (req, res) => {
     try {
         const { data: trip, error } = await supabaseAdmin.from('transport_requests')
@@ -48,16 +50,22 @@ router.get('/:requestId/expenses', async (req, res) => {
         if (error) throw error;
         if (!trip) return res.status(404).json({ success: false, message: 'Request not found' });
         const { role } = req.profile;
-        const allowed = ['admin', 'registrar'].includes(role)
-            || trip.user_id === req.user.id
-            || trip.driver?.user_id === req.user.id
-            || isTripHead(req.profile, trip);
+        const staff = ['admin', 'registrar'].includes(role) || trip.driver?.user_id === req.user.id;
+        const allowed = staff || trip.user_id === req.user.id || isTripHead(req.profile, trip);
         if (!allowed) return res.status(403).json({ success: false, message: 'You cannot see this trip' });
 
-        const { data, error: listError } = await supabaseAdmin.from('trip_expenses')
-            .select('*').eq('request_id', trip.id).order('created_at', { ascending: true });
+        const [{ data, error: listError }, cars] = await Promise.all([
+            supabaseAdmin.from('trip_expenses')
+                .select('*').eq('request_id', trip.id).order('created_at', { ascending: true }),
+            carLogsOf(trip.id),
+        ]);
         if (listError) throw listError;
-        return res.json({ success: true, expenses: data });
+        return res.json({
+            success: true,
+            expenses: data,
+            // The driver's remarks on a shared car may be about the other passengers
+            car_trips: cars.map((c) => (staff || !c.shared_with ? c : { ...c, driver_remarks: null })),
+        });
     } catch (err) {
         return res.status(500).json({ success: false, message: err.message || 'Failed to load fuel and charges' });
     }

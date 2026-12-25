@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Button from '../../components/common/Button';
 import Loader from '../../components/common/Loader';
@@ -7,6 +8,7 @@ import { formatDate } from '../../utils/helpers';
 import { CheckCircle2, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ResolveTripModal from '../../components/requests/ResolveTripModal';
+import useAutoRefresh from '../../utils/useAutoRefresh';
 
 const TravelCompletion = () => {
   const [requests, setRequests] = useState([]);
@@ -18,9 +20,10 @@ const TravelCompletion = () => {
     fetchRequests();
   }, []);
 
-  const fetchRequests = async () => {
+  // `quiet` refreshes the list without the loading screen
+  const fetchRequests = async (quiet = false) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       const { data, error } = await supabase
         .from('transport_requests')
         .select('*, user:users!transport_requests_user_id_fkey(full_name, email)')
@@ -47,11 +50,13 @@ const TravelCompletion = () => {
 
       setRequests(requestsWithVehicles);
     } catch (err) {
-      toast.error('Failed to fetch requests');
+      if (!quiet) toast.error('Failed to fetch requests');
     } finally {
       setLoading(false);
     }
   };
+
+  useAutoRefresh(() => fetchRequests(true), !loading);
 
   const filteredRequests = requests.filter(req =>
     req.request_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -101,7 +106,7 @@ const TravelCompletion = () => {
               <tbody>
                 {filteredRequests.map((req, i) => (
                   <tr key={req.id} className="border-b border-gray-100 hover:bg-blue-50 transition-colors" style={{ animation: 'slideRight 0.4s ease-out', animationDelay: `${i * 50}ms`, opacity: 0, animationFillMode: 'forwards' }}>
-                    <td className="px-6 py-4 font-semibold text-blue-600">{req.request_number}</td>
+                    <td className="px-6 py-4 font-semibold"><Link to={`/request/${req.id}`} title="Open the request with the driver's trip log" className="text-blue-600 hover:underline">{req.request_number}</Link></td>
                     <td className="px-6 py-4 text-gray-900">{req.user?.full_name}</td>
                     <td className="px-6 py-4 text-gray-600">{req.vehicle?.vehicle_number || 'N/A'}</td>
                     <td className="px-6 py-4 text-gray-600">{formatDate(req.date_of_visit)}</td>

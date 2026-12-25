@@ -1,17 +1,18 @@
 import React, { useState } from 'react';
 import {
-  MapPin, Flag, Navigation, KeyRound, UserX, CheckCircle2, Camera, Loader2, Fuel, Trash2, Plus, Route, Users, User,
+  MapPin, Flag, Navigation, KeyRound, UserX, CheckCircle2, Loader2, Route, Users, User,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
   startSharedTrip, pickUpAtStop, markNoShow, dropAtStop, addSharedTripExpense, removeSharedTripExpense, finishSharedTrip,
   IST_TIME, IST_DATE_TIME, LEG_LABEL, TRIP_STATUS, LEG_STATUS,
 } from '../../services/sharedTripsApi';
-import { EXPENSE_LABELS } from '../../services/tripService';
 import useDeviceSetup from '../../utils/useDeviceSetup';
 import { guestOf } from '../../utils/driverLog';
 import CallLink from './CallLink';
 import { SetupNeeded } from './SetupSteps';
+import { RunningTrip, StartMeter } from './TripForms';
+import { BillList, billTotal, money } from '../common/TripBills';
 
 /**
  * A trip with a stop list, for the driver: start with the opening meter, then at each
@@ -20,40 +21,6 @@ import { SetupNeeded } from './SetupSteps';
  */
 const input = 'w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
 const mapsLink = (s) => `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}`;
-
-const PhotoField = ({ label, file, onChange }) => (
-  <label className={`flex items-center gap-2 px-3 py-2.5 border rounded-xl text-sm cursor-pointer ${file ? 'border-green-400 bg-green-50 text-green-800' : 'border-dashed border-gray-300 text-gray-600'}`}>
-    <Camera className="w-4 h-4 shrink-0" />
-    {file ? 'Photo added. Tap to change.' : label}
-    <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => onChange(e.target.files?.[0] || null)} />
-  </label>
-);
-
-const StartForm = ({ trip, onChanged }) => {
-  const [meter, setMeter] = useState('');
-  const [photo, setPhoto] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const go = async () => {
-    if (!meter) return toast.error('Enter the opening meter reading');
-    if (!photo) return toast.error('Take a photo of the meter');
-    setBusy(true);
-    try {
-      await startSharedTrip(trip.id, { openingMeter: meter, photo });
-      toast.success('Trip started. Go to the first pickup.');
-      onChanged();
-    } catch (err) { toast.error(err.message); } finally { setBusy(false); }
-  };
-  return (
-    <div className="space-y-2 p-4 bg-blue-50 rounded-xl">
-      <p className="text-sm font-bold text-blue-900">Start the trip when you leave campus</p>
-      <input type="number" inputMode="numeric" placeholder="Opening meter (km)" value={meter} onChange={(e) => setMeter(e.target.value)} className={input} />
-      <PhotoField label="Photo of the opening meter" file={photo} onChange={setPhoto} />
-      <button onClick={go} disabled={busy} className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2">
-        {busy && <Loader2 className="w-4 h-4 animate-spin" />}Start trip
-      </button>
-    </div>
-  );
-};
 
 // A stop on a later day than the trip's (an overnight return) shows its date too
 const otherDay = (iso, tripDate) => !!iso && !!tripDate
@@ -126,98 +93,6 @@ const Stop = ({ trip, stop, leg, index, isNext, locked, onChanged }) => {
   );
 };
 
-const Expenses = ({ trip, onChanged }) => {
-  const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ kind: 'fuel', litres: '', rate_per_litre: '', amount: '', note: '', receipt: null });
-  const [busy, setBusy] = useState(false);
-  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
-  const save = async () => {
-    setBusy(true);
-    try {
-      const fields = form.kind === 'fuel'
-        ? { kind: 'fuel', litres: form.litres, rate_per_litre: form.rate_per_litre, note: form.note, receipt: form.receipt }
-        : { kind: form.kind, amount: form.amount, note: form.note, receipt: form.receipt };
-      await addSharedTripExpense(trip.id, fields);
-      toast.success('Saved');
-      setForm({ kind: 'fuel', litres: '', rate_per_litre: '', amount: '', note: '', receipt: null });
-      setOpen(false);
-      onChanged();
-    } catch (err) { toast.error(err.message); } finally { setBusy(false); }
-  };
-  const remove = async (id) => {
-    try { await removeSharedTripExpense(id); onChanged(); } catch (err) { toast.error(err.message); }
-  };
-  return (
-    <div className="border-t border-gray-100 pt-3">
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-bold text-gray-900 flex items-center gap-1.5"><Fuel className="w-4 h-4" />Fuel and charges</p>
-        {!open && <button onClick={() => setOpen(true)} className="text-xs font-bold text-blue-600 flex items-center gap-1"><Plus className="w-3.5 h-3.5" />Add</button>}
-      </div>
-      <ul className="mt-2 space-y-1 text-sm">
-        {(trip.expenses || []).map((e) => (
-          <li key={e.id} className="flex items-center gap-2">
-            <span className="font-medium">{EXPENSE_LABELS[e.kind]}</span>
-            <span className="text-gray-600">{e.kind === 'fuel' ? `${e.litres} L · ` : ''}₹{e.amount}</span>
-            {e.note && <span className="text-gray-500 truncate">{e.note}</span>}
-            {trip.status === 'in_progress' && <button onClick={() => remove(e.id)} className="ml-auto text-gray-400 hover:text-red-600"><Trash2 className="w-3.5 h-3.5" /></button>}
-          </li>
-        ))}
-      </ul>
-      {open && (
-        <div className="mt-2 space-y-2 p-3 bg-gray-50 rounded-xl">
-          <select value={form.kind} onChange={(e) => set({ kind: e.target.value })} className={input}>
-            {Object.entries(EXPENSE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-          {form.kind === 'fuel' ? (
-            <div className="grid grid-cols-2 gap-2">
-              <input type="number" inputMode="decimal" placeholder="Litres" value={form.litres} onChange={(e) => set({ litres: e.target.value })} className={input} />
-              <input type="number" inputMode="decimal" placeholder="Rate per litre" value={form.rate_per_litre} onChange={(e) => set({ rate_per_litre: e.target.value })} className={input} />
-            </div>
-          ) : (
-            <input type="number" inputMode="decimal" placeholder="Amount paid (₹)" value={form.amount} onChange={(e) => set({ amount: e.target.value })} className={input} />
-          )}
-          <input placeholder={form.kind === 'other' ? 'What was it for?' : 'Note (optional)'} value={form.note} onChange={(e) => set({ note: e.target.value })} className={input} />
-          <PhotoField label={form.kind === 'fuel' ? 'Receipt or fuel meter photo' : 'Receipt photo'} file={form.receipt} onChange={(f) => set({ receipt: f })} />
-          <div className="flex gap-2">
-            <button onClick={() => setOpen(false)} className="flex-1 py-2 border border-gray-300 rounded-xl text-sm font-bold">Cancel</button>
-            <button onClick={save} disabled={busy} className="flex-1 py-2 bg-blue-600 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5">
-              {busy && <Loader2 className="w-4 h-4 animate-spin" />}Save
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
-
-const FinishForm = ({ trip, onChanged }) => {
-  const [meter, setMeter] = useState('');
-  const [photo, setPhoto] = useState(null);
-  const [remarks, setRemarks] = useState('');
-  const [busy, setBusy] = useState(false);
-  const go = async () => {
-    if (!meter) return toast.error('Enter the closing meter reading');
-    if (!photo) return toast.error('Take a photo of the meter');
-    setBusy(true);
-    try {
-      const res = await finishSharedTrip(trip.id, { closingMeter: meter, photo, remarks });
-      toast.success(res.message || 'Trip finished');
-      onChanged();
-    } catch (err) { toast.error(err.message); } finally { setBusy(false); }
-  };
-  return (
-    <div className="space-y-2 p-4 bg-green-50 rounded-xl">
-      <p className="text-sm font-bold text-green-900">Back on campus: finish the trip</p>
-      <input type="number" inputMode="numeric" placeholder={`Closing meter (more than ${trip.opening_meter})`} value={meter} onChange={(e) => setMeter(e.target.value)} className={input} />
-      <PhotoField label="Photo of the closing meter" file={photo} onChange={setPhoto} />
-      <textarea placeholder="Remarks (optional)" value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={2} className={input} />
-      <button onClick={go} disabled={busy} className="w-full py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2">
-        {busy && <Loader2 className="w-4 h-4 animate-spin" />}Finish trip
-      </button>
-    </div>
-  );
-};
-
 const SharedTripCard = ({ trip, onChanged }) => {
   const { status, blocking } = useDeviceSetup(trip.status !== 'completed');
   const legById = Object.fromEntries(trip.legs.map((l) => [l.id, l]));
@@ -228,6 +103,17 @@ const SharedTripCard = ({ trip, onChanged }) => {
   const people = Object.values(trip.legs.reduce((by, l) => ({ ...by, [l.request_id]: Math.max(by[l.request_id] || 0, l.persons) }), {}))
     .reduce((n, p) => n + p, 0);
   const allDone = stops.every((s) => s.done_at);
+
+  const start = async (opening) => {
+    await startSharedTrip(trip.id, opening);
+    toast.success('Trip started. Go to the first pickup.');
+    onChanged();
+  };
+  const finish = async (closing) => {
+    const res = await finishSharedTrip(trip.id, closing);
+    toast.success(res.message || 'Trip finished');
+    onChanged();
+  };
 
   return (
     <div className="bg-white rounded-2xl border border-blue-200 shadow-sm overflow-hidden">
@@ -252,7 +138,12 @@ const SharedTripCard = ({ trip, onChanged }) => {
 
         {/* No start and no OTP until the phone can share the trip */}
         {['planned', 'in_progress'].includes(trip.status) && blocking.length > 0 && <SetupNeeded status={status} blocking={blocking} />}
-        {trip.status === 'planned' && !blocking.length && <StartForm trip={trip} onChanged={onChanged} />}
+        {trip.status === 'planned' && !blocking.length && (
+          <div className="space-y-4 border border-blue-100 bg-blue-50/60 rounded-2xl p-4">
+            <p className="text-sm font-bold text-blue-900">Start the trip when you leave campus</p>
+            <StartMeter onStart={start} />
+          </div>
+        )}
 
         <ol className="space-y-2">
           {stops.map((s, i) => (
@@ -260,10 +151,26 @@ const SharedTripCard = ({ trip, onChanged }) => {
           ))}
         </ol>
 
-        {trip.status === 'in_progress' && <Expenses trip={trip} onChanged={onChanged} />}
-        {trip.status === 'in_progress' && allDone && <FinishForm trip={trip} onChanged={onChanged} />}
+        {trip.status === 'in_progress' && (
+          <div className="border-t border-gray-100 pt-4">
+            {allDone && <p className="text-sm font-bold text-green-800 mb-3">Every stop is done. Finish the trip when you are back on campus.</p>}
+            <RunningTrip trip={trip} expenses={trip.expenses || []}
+              onAdd={async (expense) => { await addSharedTripExpense(trip.id, expense); onChanged(); }}
+              onRemove={async (id) => { await removeSharedTripExpense(id); onChanged(); }}
+              onFinish={finish}
+              notYet={allDone ? null : 'You can finish the trip after the last stop.'} />
+          </div>
+        )}
         {trip.status === 'completed' && (
-          <p className="text-sm text-gray-600">Finished: {trip.meter_km} km on the meter, {trip.loaded_km} km with passengers. Sent to the passengers to confirm.</p>
+          <div className="space-y-3">
+            <p className="text-sm text-gray-600">Finished: {trip.meter_km} km on the meter, {trip.loaded_km} km with passengers. Sent to the passengers to confirm.</p>
+            {trip.expenses?.length > 0 && (
+              <>
+                <p className="text-sm font-bold text-gray-900">Fuel &amp; charges: {money(billTotal(trip.expenses))}</p>
+                <BillList expenses={trip.expenses} />
+              </>
+            )}
+          </div>
         )}
       </div>
     </div>

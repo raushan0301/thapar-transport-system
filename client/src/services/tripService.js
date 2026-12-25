@@ -46,7 +46,11 @@ export const finishTrip = (requestId, { closingMeter, photo, remarks }) =>
     request_id: requestId, closing_meter: closingMeter, photo, remarks,
   }).then((d) => { tripChanged(); return d; });
 
-// Through our server, which lets everyone involved in the trip see them (driver included)
-export const fetchTripExpenses = (requestId) => send('GET', `/requests/${requestId}/expenses`).then((d) => d.expenses || []);
+// What the driver recorded for a request, through our server, which lets everyone involved in
+// the trip see it: { expenses, car_trips }. The office plans cars, so the fuel, charges and
+// meter photos are usually with the car trip(s) the request rode on.
+export const fetchTripLog = (requestId) => send('GET', `/requests/${requestId}/expenses`)
+  .then((d) => ({ expenses: d.expenses || [], car_trips: d.car_trips || [] }));
+export const fetchTripExpenses = (requestId) => fetchTripLog(requestId).then((log) => log.expenses);
 
 export const EXPENSE_LABELS = { fuel: 'Fuel', parking: 'Parking', toll: 'Toll', other: 'Other charge' };

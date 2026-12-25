@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Loader from '../../components/common/Loader';
 import { useAuth } from '../../context/AuthContext';
@@ -11,8 +11,7 @@ import {
   ChevronRight, Milestone, Layers
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import toast from 'react-hot-toast';
-import { fetchDriverTrips, getCachedDriverTrips } from '../../services/driverService';
+import useDriverTrips from '../../utils/useDriverTrips';
 import { mainPurpose, guestOf } from '../../utils/driverLog';
 import DriverTripModal from '../../components/driver/DriverTripModal';
 import CallLink from '../../components/driver/CallLink';
@@ -45,13 +44,16 @@ const StatusPill = ({ status }) => {
 const DriverDashboard = () => {
   const { profile } = useAuth();
   const navigate = useNavigate();
-  const [data, setData] = useState(() => getCachedDriverTrips(profile?.id));
-  const [loading, setLoading] = useState(!data);
+  const { data, loading, refresh, reload } = useDriverTrips();
   const [showCompletionForm, setShowCompletionForm] = useState(null);
 
   const driverRecord = data?.driver;
-  // Requests on a shared trip (or with a return) are run from the trip's stop list
-  const allTrips = (data?.trips || []).filter((t) => !(t.in_shared_trip && ['vehicle_assigned', 'in_progress'].includes(t.current_status)));
+  // Requests on a planned car trip are run from the trip's stop list, shown as its own card
+  const onCarTrip = (t) => t.in_shared_trip && ['vehicle_assigned', 'in_progress'].includes(t.current_status);
+  const allTrips = (data?.trips || []).filter((t) => !onCarTrip(t));
+  const carTrips = (data?.carTrips || []).filter((t) => t.status !== 'completed');
+  // Only when the list could not be loaded, so the page doesn't say there is no trip
+  const carTripMissing = !data?.carTrips && (data?.trips || []).some(onCarTrip);
   const withStatus = (status) => allTrips.filter(t => t.current_status === status);
   // A trip that has started comes first, then the next one to start
   const currentTrip = allTrips.find(t => t.current_status === 'in_progress')
@@ -60,24 +62,13 @@ const DriverDashboard = () => {
     .filter(t => ['travel_completed', 'trip_disputed', 'completed'].includes(t.current_status))
     .slice(0, 5);
   const stats = {
-    active: withStatus('vehicle_assigned').length + withStatus('in_progress').length,
+    active: carTrips.length + withStatus('vehicle_assigned').length + withStatus('in_progress').length,
     pending: withStatus('travel_completed').length + withStatus('trip_disputed').length,
     completed: withStatus('completed').length,
   };
 
-  const fetchDriverData = useCallback(async () => {
-    if (!profile) return;
-    try {
-      setData(await fetchDriverTrips(profile.id));
-    } catch (err) {
-      // With nothing to show, the page itself says so (TripsNotLoaded)
-      if (getCachedDriverTrips(profile.id)) toast.error('Could not refresh. Showing the trips from before.', { id: 'driver-trips' });
-    } finally {
-      setLoading(false);
-    }
-  }, [profile]);
-
-  useEffect(() => { fetchDriverData(); }, [fetchDriverData]);
+  // The car of the trip on the road, else of the next one, else the one set by the office
+  const vehicle = (carTrips.find((t) => t.status === 'in_progress') || carTrips[0])?.vehicle || driverRecord?.vehicle;
 
   if (loading) return (
     <DashboardLayout>
@@ -90,7 +81,7 @@ const DriverDashboard = () => {
 
   if (!data) return (
     <DashboardLayout>
-      <TripsNotLoaded onRetry={() => { setLoading(true); fetchDriverData(); }} />
+      <TripsNotLoaded onRetry={reload} />
     </DashboardLayout>
   );
 
@@ -112,7 +103,7 @@ const DriverDashboard = () => {
             </p>
           </div>
           <button
-            onClick={() => { setLoading(true); fetchDriverData(); }}
+            onClick={reload}
             className="flex items-center gap-2 px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-semibold text-gray-600 hover:bg-gray-50 shadow-sm transition-all"
           >
             <RefreshCcw className="w-4 h-4" />
@@ -120,7 +111,7 @@ const DriverDashboard = () => {
           </button>
         </div>
 
-        <SharedTripList onChanged={fetchDriverData} />
+        <SharedTripList trips={carTrips} onChanged={refresh} />
 
         {/* Unlinked warning */}
         {!driverRecord && (
@@ -153,7 +144,8 @@ const DriverDashboard = () => {
           {/* ── Main Column ── */}
           <div className="lg:col-span-2 space-y-5">
 
-            {/* ── Current Assignment ── */}
+            {/* ── Current Assignment: not needed when the trip's own card is above ── */}
+            {(currentTrip || !carTrips.length) && (
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
               <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
                 <div className="flex items-center gap-2.5">
@@ -166,8 +158,10 @@ const DriverDashboard = () => {
               {!currentTrip ? (
                 <div className="py-14 text-center px-6">
                   <Truck className="w-12 h-12 mx-auto mb-3 text-gray-200" strokeWidth={1} />
-                  <p className="text-base font-bold text-gray-500">No Active Trip</p>
-                  <p className="text-sm text-gray-400 mt-1 max-w-xs mx-auto">Admin will assign your next trip here. Check back or refresh.</p>
+                  <p className="text-base font-bold text-gray-500">{carTripMissing ? 'Your trip could not be loaded' : 'No Active Trip'}</p>
+                  <p className="text-sm text-gray-400 mt-1 max-w-xs mx-auto">
+                    {carTripMissing ? 'You have a trip, but its stops did not load. Tap Refresh.' : 'Your next trip will show here by itself when the Transport Office assigns it.'}
+                  </p>
                   <button
                     onClick={() => navigate('/driver/assignments')}
                     className="mt-4 inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-bold hover:bg-blue-700 transition-colors shadow-sm"
@@ -251,6 +245,7 @@ const DriverDashboard = () => {
                 </div>
               )}
             </div>
+            )}
 
             {/* ── Trip History ── */}
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
@@ -340,16 +335,16 @@ const DriverDashboard = () => {
                 <Car className="w-4 h-4 text-gray-500" strokeWidth={1.8} />
                 <h3 className="font-bold text-gray-900 text-sm">Assigned Vehicle</h3>
               </div>
-              {driverRecord?.vehicle ? (
+              {vehicle ? (
                 <div className="p-4">
                   <div className="bg-gray-50 border border-gray-100 rounded-xl px-4 py-3 text-center mb-3">
-                    <p className="text-2xl font-black tracking-widest text-gray-900">{driverRecord.vehicle.vehicle_number}</p>
-                    <p className="text-xs text-gray-500 capitalize mt-0.5">{driverRecord.vehicle.vehicle_type?.replace('_', ' ')}</p>
+                    <p className="text-2xl font-black tracking-widest text-gray-900">{vehicle.vehicle_number}</p>
+                    <p className="text-xs text-gray-500 capitalize mt-0.5">{vehicle.vehicle_type?.replace('_', ' ')}</p>
                   </div>
                   {[
-                    { label: 'Model', value: driverRecord.vehicle.model || '—' },
-                    { label: 'Capacity', value: driverRecord.vehicle.capacity ? `${driverRecord.vehicle.capacity} persons` : '—' },
-                  ].map(({ label, value }) => (
+                    { label: 'Model', value: vehicle.model },
+                    { label: 'Capacity', value: vehicle.capacity && `${vehicle.capacity} persons` },
+                  ].filter((row) => row.value).map(({ label, value }) => (
                     <div key={label} className="flex justify-between items-center py-2 border-b border-gray-50 last:border-0">
                       <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">{label}</span>
                       <span className="text-xs font-bold text-gray-800">{value}</span>
@@ -401,7 +396,7 @@ const DriverDashboard = () => {
         <DriverTripModal
           trip={showCompletionForm}
           onClose={() => setShowCompletionForm(null)}
-          onChanged={fetchDriverData}
+          onChanged={refresh}
         />
       )}
     </div>
