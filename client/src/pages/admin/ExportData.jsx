@@ -70,7 +70,7 @@ const REPORT_TYPES = [
   {
     id: 'shared',
     title: 'Shared Trips',
-    desc: 'One row per car run: meter km, km with passengers, empty km paid by the office, and each passenger\'s share.',
+    desc: 'One row per planned trip: the car meter, the bill, and the requests that rode in the car.',
     icon: Users,
     grad: 'from-purple-500 to-fuchsia-600',
     shadow: 'shadow-purple-500/20',
@@ -92,13 +92,14 @@ const buildRows = (records) =>
       'Opening Date':     fmtDate(r.submitted_at),
       'Closing Date':     fmtDate(r.completed_at || r.updated_at),
       'Destination (From → To)': r.place_of_visit || '—',
-      // On a shared trip the meter belongs to the whole car run (see the Shared Trips report)
-      'Opening KM':       r.shared ? 'Shared trip' : (r.opening_meter != null ? r.opening_meter : '—'),
-      'Closing KM':       r.shared ? 'Shared trip' : (r.closing_meter != null ? r.closing_meter : '—'),
-      'Total KM':         r.total_distance != null ? r.total_distance : '—',
+      // A planned trip keeps the meter with the car. Its km and amount are counted once in a
+      // report: a second request on the same trip shows 0 and says where the bill is
+      'Opening KM':       (r.shared ? r.shared.opening : r.opening_meter) ?? '—',
+      'Closing KM':       (r.shared ? r.shared.closing : r.closing_meter) ?? '—',
+      'Total KM':         r.bill.km ?? '—',
       ...sharedColumns(r),
       'Rate (₹/km)':      r.rate_per_km    != null ? r.rate_per_km    : '—',
-      'Total Amount (₹)': r.total_amount   != null ? r.total_amount   : '—',
+      'Total Amount (₹)': r.bill.amount ?? '—',
       'Type':             r.trip_type      ? (r.trip_type.charAt(0).toUpperCase() + r.trip_type.slice(1)) : '—',
       'Purpose':          stripDriverLog(r.purpose) || '—',
       'Fuel (L)':         log?.fuel    ?? '—',
@@ -153,8 +154,8 @@ const requestSummary = (records) => [
   [records.length, 'Total Records'],
   [records.filter(r => r.trip_type === 'official').length, 'Official Trips'],
   [records.filter(r => r.trip_type === 'private').length, 'Private Trips'],
-  [`₹${records.reduce((s, r) => s + (Number(r.total_amount) || 0), 0).toFixed(2)}`, 'Total Amount'],
-  [`${records.reduce((s, r) => s + (Number(r.total_distance) || 0), 0).toFixed(1)} km`, 'Total Distance'],
+  [`₹${records.reduce((s, r) => s + (Number(r.bill.amount) || 0), 0).toFixed(2)}`, 'Total Amount'],
+  [`${records.reduce((s, r) => s + (Number(r.bill.km) || 0), 0).toFixed(1)} km`, 'Total Distance'],
 ];
 
 const doPrint = (records, title, isTrips) => {
@@ -443,7 +444,7 @@ const ExportData = () => {
                       <tr>
                         {['Sr.', 'ID / Req #', 'Travel Date', 'Requester', 'Designation', 'Department',
                           'Opening Date', 'Closing Date', 'Destination', 'Open KM', 'Close KM',
-                          'Total KM', 'Shared', 'Rate', 'Amount', 'Type', 'Purpose'
+                          'Total KM', 'Planned Trip', 'Rate', 'Amount', 'Type', 'Purpose'
                         ].map(h => (
                           <th key={h} className="px-3 py-3 text-left font-semibold whitespace-nowrap tracking-wide">{h}</th>
                         ))}
@@ -461,15 +462,16 @@ const ExportData = () => {
                           <td className="px-3 py-2.5 whitespace-nowrap text-gray-600">{fmtDate(r.submitted_at)}</td>
                           <td className="px-3 py-2.5 whitespace-nowrap text-gray-600">{fmtDate(r.completed_at || r.updated_at)}</td>
                           <td className="px-3 py-2.5 text-gray-700 max-w-32 truncate" title={r.place_of_visit}>{r.place_of_visit || '—'}</td>
-                          <td className="px-3 py-2.5 text-center text-gray-700">{r.shared ? '—' : (r.opening_meter ?? '—')}</td>
-                          <td className="px-3 py-2.5 text-center text-gray-700">{r.shared ? '—' : (r.closing_meter ?? '—')}</td>
-                          <td className="px-3 py-2.5 text-center font-semibold text-gray-900">{r.total_distance ?? '—'}</td>
-                          <td className="px-3 py-2.5 whitespace-nowrap text-gray-700" title={r.shared ? `Car run ${r.shared.run_km ?? '—'} km, shared with ${r.shared.shared_with}` : ''}>
+                          <td className="px-3 py-2.5 text-center text-gray-700">{(r.shared ? r.shared.opening : r.opening_meter) ?? '—'}</td>
+                          <td className="px-3 py-2.5 text-center text-gray-700">{(r.shared ? r.shared.closing : r.closing_meter) ?? '—'}</td>
+                          <td className="px-3 py-2.5 text-center font-semibold text-gray-900" title={r.bill.note || ''}>{r.bill.km ?? '—'}</td>
+                          <td className="px-3 py-2.5 whitespace-nowrap text-gray-700" title={r.bill.note || ''}>
                             {r.shared ? <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 font-semibold">{r.shared.trips.join(', ')}</span> : '—'}
+                            {r.bill.note && <span className="block mt-1 text-gray-500">{r.bill.note}</span>}
                           </td>
                           <td className="px-3 py-2.5 text-center text-gray-700">{r.rate_per_km ?? '—'}</td>
                           <td className="px-3 py-2.5 text-center font-bold text-green-700">
-                            {r.total_amount != null ? `₹${Number(r.total_amount).toFixed(2)}` : '—'}
+                            {r.bill.amount != null ? `₹${Number(r.bill.amount).toFixed(2)}` : '—'}
                           </td>
                           <td className="px-3 py-2.5">
                             {r.trip_type ? (

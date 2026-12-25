@@ -4,6 +4,7 @@ import { getDriverLog } from '../../utils/driverLog';
 import { fetchTripLog } from '../../services/tripService';
 import useAutoRefresh from '../../utils/useAutoRefresh';
 import { onTripChanged } from '../../utils/tripEvents';
+import { tripsKm } from '../../utils/tripBill';
 import TripBills, { hasTripBills } from './TripBills';
 
 const Item = ({ icon: Icon, label, children }) => (
@@ -33,13 +34,13 @@ const DriverLogCard = ({ request }) => {
   useAutoRefresh(load, status === 'in_progress', 60000); // the driver may add bills on the way
 
   const log = getDriverLog(request);
-  // A planned car keeps its meter with the car; the request has its own distance, the part billed
+  // A planned car keeps its meter with the car, and the bill is always that meter's distance
   const cars = bills?.car_trips || [];
   const metered = cars.length === 1 ? cars[0] : request;
   const hasMeter = metered?.opening_meter != null && metered?.closing_meter != null;
   if (!started || (!log && !hasMeter && !hasTripBills(request, bills))) return null;
 
-  const distance = request.total_distance ?? (hasMeter && !cars.length ? metered.closing_meter - metered.opening_meter : null);
+  const distance = tripsKm(cars) ?? request.total_distance ?? (hasMeter && !cars.length ? metered.closing_meter - metered.opening_meter : null);
   const finished = status !== 'in_progress';
 
   return (

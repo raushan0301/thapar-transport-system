@@ -2,14 +2,12 @@
  * Running shared trips: loading a trip with its passengers and stops, the bill when a
  * trip ends, and closing the requests whose journeys are all done.
  *
- * Billing rule (agreed with the transport office): only the km driven with at least one
- * passenger on board are billed. Each stretch between two stops is split among the
- * people on board by their solo distance. Empty km (driving out to collect someone, or
- * back to campus alone) are absorbed by the office.
+ * Billing rule (decided by the transport office on 25 December 2026): a request is billed the
+ * whole drive of the car it rode in, by the car's meter, campus to campus. Nothing is split
+ * among passengers: a car that carried several requests is one trip with one bill, which each
+ * of those requests shows. Reports count it once.
  */
 const { supabaseAdmin } = require('../config/database');
-const { summarise } = require('./trackingService');
-const { metresBetween, RULES } = require('./tripPlanner');
 const { notifyTripFinished } = require('../utils/tripCompletion');
 
 const ACTIVE_LEG = ['planned', 'aboard', 'dropped', 'no_show'];
@@ -57,54 +55,19 @@ const oneLegPerRequest = (legs) => legs.filter((l, i) => legs.findIndex((x) => x
 // ─── Billing ────────────────────────────────────────────────────────────────
 
 /**
- * Splits a finished trip's driving among its passengers.
- * events: stops with done_at, in time order. points: the trip's GPS points.
- * Returns { loadedKm, billedByLeg: { legId: km } }.
+ * The finished car trips a request rode in, each once: going and coming back in the same car
+ * is one drive on its meter. legs: the request's legs, with their trip.
  */
-const splitTrip = (stops, legs, points) => {
-    const legById = Object.fromEntries(legs.map((l) => [l.id, l]));
-    const events = stops
-        // A passenger who never got in rode no km
-        .filter((s) => s.done_at && legById[s.leg_id] && legById[s.leg_id].status !== 'no_show')
-        .sort((a, b) => new Date(a.done_at) - new Date(b.done_at) || a.seq - b.seq);
-    const aboard = new Set();
-    const billed = Object.fromEntries(legs.map((l) => [l.id, 0]));
-    let loadedKm = 0;
+const carsRiddenIn = (legs) => [...new Map(legs
+    .filter((l) => l.status === 'dropped' && l.trip?.status === 'completed')
+    .map((l) => [l.trip.id, l.trip])).values()];
 
-    for (let i = 0; i < events.length; i += 1) {
-        const ev = events[i];
-        if (ev.kind === 'pickup') aboard.add(ev.leg_id);
-        else aboard.delete(ev.leg_id);
-        const next = events[i + 1];
-        if (!next || aboard.size === 0) continue;
-
-        // This stretch's km: GPS between the two stops when it was recorded well,
-        // otherwise the straight line between the stops, as road distance
-        const from = new Date(ev.done_at).getTime();
-        const to = new Date(next.done_at).getTime();
-        const seg = points.filter((p) => {
-            const t = new Date(p.recorded_at).getTime();
-            return t >= from && t <= to;
-        });
-        const straightKm = (metresBetween(ev, next) / 1000) * RULES.ROAD_FACTOR;
-        const gps = seg.length > 1 ? summarise(seg) : null;
-        const gpsGood = gps && gps.gapMinutes <= Math.max(5, (to - from) / 60000 / 3) && gps.distanceKm >= straightKm / RULES.ROAD_FACTOR * 0.8;
-        const km = gpsGood ? gps.distanceKm : straightKm;
-        loadedKm += km;
-
-        // Split by solo distance among those on board
-        const onBoard = [...aboard].map((id) => legById[id]);
-        const weight = onBoard.reduce((s, l) => s + (Number(l.solo_km) || 1), 0);
-        onBoard.forEach((l) => { billed[l.id] += km * ((Number(l.solo_km) || 1) / weight); });
-    }
-    Object.keys(billed).forEach((k) => { billed[k] = round2(billed[k]); });
-    return { loadedKm: round2(loadedKm), billedByLeg: billed };
-};
+/** What a request is billed: the meter km of every car trip it rode in. */
+const billedKm = (legs) => carsRiddenIn(legs).reduce((sum, t) => sum + (Number(t.meter_km) || 0), 0);
 
 /**
- * After a trip ends: each request whose journeys are all done gets its distance (the
- * billed km of its legs) and its share of fuel and charges, and goes to the requester
- * to confirm. A request still waiting for its return trip stays in progress.
+ * After a trip ends: each request whose journeys are all done gets its distance (the meter
+ * km of its car trips) and their fuel and charges, and goes to the requester to confirm. A request still waiting for its return trip stays in progress.
  */
 const closeFinishedRequests = async (requestIds) => {
     const db = supabaseAdmin;
@@ -112,7 +75,7 @@ const closeFinishedRequests = async (requestIds) => {
     for (const requestId of requestIds) {
         // eslint-disable-next-line no-await-in-loop
         const { data: legs } = await db.from('trip_legs')
-            .select('*, trip:trips(id, status, loaded_km)')
+            .select('*, trip:trips(id, status, meter_km)')
             .eq('request_id', requestId).neq('status', 'cancelled');
         // eslint-disable-next-line no-await-in-loop
         const { data: request } = await db.from('transport_requests').select('*').eq('id', requestId).maybeSingle();
@@ -125,25 +88,8 @@ const closeFinishedRequests = async (requestIds) => {
             && (!needsReturn || hasLeg('return') || legs.find((l) => l.leg === 'out')?.status === 'no_show');
         if (!allDone) continue;
 
-        const travelled = legs.filter((l) => l.status === 'dropped');
-        const km = travelled.reduce((s, l) => s + (Number(l.billed_km) || 0), 0);
-
-        // Fuel and charges of each trip, shared in proportion to the billed km
-        let litres = 0;
-        let charges = 0;
-        for (const l of travelled) {
-            const loaded = Number(l.trip?.loaded_km) || 0;
-            if (!loaded) continue;
-            // eslint-disable-next-line no-await-in-loop
-            const { data: expenses } = await db.from('trip_expenses').select('kind, litres, amount').eq('trip_id', l.trip_id);
-            const share = (Number(l.billed_km) || 0) / loaded;
-            (expenses || []).forEach((e) => {
-                if (e.kind === 'fuel') litres += (Number(e.litres) || 0) * share;
-                else charges += (Number(e.amount) || 0) * share;
-            });
-        }
-
-        if (!travelled.length) {
+        const cars = carsRiddenIn(legs);
+        if (!cars.length) {
             // Never travelled (no-show): nothing to confirm
             // eslint-disable-next-line no-await-in-loop
             await db.from('transport_requests').update({
@@ -154,10 +100,20 @@ const closeFinishedRequests = async (requestIds) => {
             continue;
         }
 
+        // Fuel and charges of those car trips
+        let litres = 0;
+        let charges = 0;
+        // eslint-disable-next-line no-await-in-loop
+        const { data: expenses } = await db.from('trip_expenses').select('kind, litres, amount').in('trip_id', cars.map((t) => t.id));
+        (expenses || []).forEach((e) => {
+            if (e.kind === 'fuel') litres += Number(e.litres) || 0;
+            else charges += Number(e.amount) || 0;
+        });
+
         // eslint-disable-next-line no-await-in-loop
         const { data: updated, error } = await db.from('transport_requests').update({
             current_status: 'travel_completed',
-            total_distance: Math.max(1, Math.round(km)),
+            total_distance: Math.max(1, Math.round(billedKm(legs))),
             fuel_consumed: litres ? round2(litres) : null,
             tolls_parking: charges ? round2(charges) : null,
             updated_at: new Date().toISOString(),
@@ -170,6 +126,38 @@ const closeFinishedRequests = async (requestIds) => {
         }
     }
     return closed;
+};
+
+/**
+ * After a meter correction: the finished requests of a car trip whose bill differs from the
+ * meters of the cars they rode in, with the bill they have (`from`) and should have (`to`).
+ * newKm: the trip's corrected distance while it is not saved yet.
+ */
+const billChanges = async (tripId, newKm) => {
+    const db = supabaseAdmin;
+    const { data: here, error } = await db.from('trip_legs').select('request_id').eq('trip_id', tripId).eq('status', 'dropped');
+    if (error) throw error;
+    const ids = [...new Set((here || []).map((l) => l.request_id))];
+    if (!ids.length) return [];
+    const [requests, legs] = await Promise.all([
+        db.from('transport_requests').select('id, request_number, user_id, current_status, total_distance, rate_per_km, total_amount')
+            .in('id', ids).in('current_status', ['travel_completed', 'trip_disputed', 'completed']),
+        db.from('trip_legs').select('request_id, status, trip:trips(id, status, meter_km)').in('request_id', ids).eq('status', 'dropped'),
+    ]);
+    if (requests.error) throw requests.error;
+    if (legs.error) throw legs.error;
+    return requests.data.map((request) => {
+        const mine = legs.data.filter((l) => l.request_id === request.id)
+            .map((l) => (newKm != null && l.trip?.id === tripId ? { ...l, trip: { ...l.trip, meter_km: newKm } } : l));
+        const km = billedKm(mine);
+        // The amount is worked out when the requester confirms, or when the Admin settles a problem
+        const billed = request.total_amount != null;
+        return {
+            request,
+            from: { km: Number(request.total_distance) || 0, amount: billed ? Number(request.total_amount) : null },
+            to: { km, amount: billed ? round2(km * (Number(request.rate_per_km) || 0)) : null },
+        };
+    }).filter(({ from, to }) => from.km !== to.km || from.amount !== to.amount);
 };
 
 const METER_CORRECTED = 'meter_corrected'; // audit action of an Admin's meter correction
@@ -202,7 +190,7 @@ const carLogsOf = async (requestId) => {
     const db = supabaseAdmin;
     const rode = ['planned', 'aboard', 'dropped'];
     const { data: legs, error } = await db.from('trip_legs')
-        .select('leg, trip_id, trip:trips(id, trip_number, status, opening_meter, closing_meter, opening_meter_photo, closing_meter_photo, meter_km, loaded_km, gps_distance_km, gps_gap_minutes, driver_remarks)')
+        .select('leg, trip_id, trip:trips(id, trip_number, status, opening_meter, closing_meter, opening_meter_photo, closing_meter_photo, meter_km, gps_distance_km, gps_gap_minutes, driver_remarks)')
         .eq('request_id', requestId).in('status', rode).order('leg', { ascending: true }); // outward, then return
     if (error) throw error;
     const cars = new Map();
@@ -230,7 +218,7 @@ const carLogsOf = async (requestId) => {
             opening_meter: car.opening_meter, closing_meter: car.closing_meter,
             opening_meter_photo: car.opening_meter_photo, closing_meter_photo: car.closing_meter_photo,
             correction: corrected[id] || null,
-            meter_km: car.meter_km, loaded_km: car.loaded_km, gps_distance_km: car.gps_distance_km, gps_gap_minutes: car.gps_gap_minutes,
+            meter_km: car.meter_km, gps_distance_km: car.gps_distance_km, gps_gap_minutes: car.gps_gap_minutes,
             driver_remarks: car.driver_remarks,
             shared_with: Object.values(people).reduce((n, p) => n + p, 0),
             expenses: bills.data.filter((e) => e.trip_id === id),
@@ -265,6 +253,6 @@ const freeIfIdle = async (vehicleId, driverId) => {
 };
 
 module.exports = {
-    ACTIVE_LEG, DONE_LEG, loadTrip, requestsInTrips, isInTrip, myDriver, oneLegPerRequest, splitTrip, closeFinishedRequests, carLogsOf, freeIfIdle,
-    METER_CORRECTED, meterCorrections,
+    ACTIVE_LEG, DONE_LEG, loadTrip, requestsInTrips, isInTrip, myDriver, oneLegPerRequest, closeFinishedRequests, carLogsOf, freeIfIdle,
+    carsRiddenIn, billedKm, billChanges, METER_CORRECTED, meterCorrections,
 };

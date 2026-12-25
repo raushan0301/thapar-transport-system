@@ -76,7 +76,7 @@ const TripReplay = ({ requestId }) => {
     // The Admin corrected the meter: take the new figures, and keep the map if that fails
     return onTripChanged(() => {
       fetchTripTracking(requestId)
-        .then((now) => setData((d) => (d ? { ...d, trip: { ...d.trip, gps: now.trip.gps } } : now)))
+        .then((now) => setData((d) => (d ? { ...d, trip: { ...d.trip, gps: now.trip.gps, billed_km: now.trip.billed_km } } : now)))
         .catch(() => {});
     });
   }, [requestId]);
@@ -196,7 +196,7 @@ const TripReplay = ({ requestId }) => {
         </div>
       )}
 
-      {measured.length > 0 && (
+      {(measured.length > 0 || billedKm != null) && (
         <div className={`px-4 py-3 border-t text-sm flex items-start gap-2 ${mismatch ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-gray-50 border-gray-100 text-gray-700'}`}>
           {mismatch ? <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> : <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-green-600" />}
           <div className="space-y-1">
@@ -211,7 +211,7 @@ const TripReplay = ({ requestId }) => {
                 {c.meter_mismatch === false && '. They match.'}
               </p>
             ))}
-            {billedKm != null && <p>Billed for this request: <b>{billedKm} km</b>, only the part with the passenger in the car.</p>}
+            {billedKm != null && <p>Distance billed: <b>{billedKm} km</b>, by the car meter.</p>}
           </div>
         </div>
       )}

@@ -28,14 +28,11 @@ const joinNote = (wish, status) => {
   }
   return { tone: 'blue', title: `You asked to join ${wish.trip_number}, leaving ${when}`, text: 'Your request is approved. The Transport Office will add you to this car and tell you your pickup time. If it is full by then, you get a vehicle as usual.' };
 };
-// "You shared TP-2026-0004 with 1 other person. The car's meter shows 150 km …"
+// "TP-2026-0004 is billed 88 km, the distance on the car's meter. …"
 const splitNote = (leg, others) => {
   const t = leg.trip;
-  const drove = t.meter_km != null ? ` The car's meter shows ${t.meter_km} km for this run${t.loaded_km != null ? `, ${t.loaded_km} km of it with passengers` : ''}.` : '';
-  const office = ' The Transport Office pays for the km driven with nobody aboard.';
-  if (others == null) return `You are billed ${leg.billed_km} km for this journey.${drove}${office}`;
-  if (others === 0) return `You had the car to yourself on ${t.trip_number}.${drove} You are billed ${leg.billed_km} km, the km with you aboard.${office}`;
-  return `You shared ${t.trip_number} with ${others} other ${others === 1 ? 'person' : 'people'}.${drove} You are billed ${leg.billed_km} km, your share by your own distance.${office}`;
+  const bill = `${t.trip_number} is billed ${t.meter_km} km, the distance on the car's meter.`;
+  return others ? `${bill} It is one bill for the whole trip, which other requests shared.` : bill;
 };
 
 const JourneyCard = ({ request, userId }) => {
@@ -50,7 +47,7 @@ const JourneyCard = ({ request, userId }) => {
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('trip_legs')
-      .select('id, trip_id, leg, status, persons, billed_km, picked_up_at, dropped_at, trip:trips(trip_number, status, trip_date, start_time, waits, meter_km, loaded_km), stops:trip_stops(kind, address, planned_at, done_at)')
+      .select('id, trip_id, leg, status, persons, picked_up_at, dropped_at, trip:trips(trip_number, status, trip_date, start_time, waits, meter_km), stops:trip_stops(kind, address, planned_at, done_at)')
       .eq('request_id', request.id).neq('status', 'cancelled').order('created_at');
     if (!error) setLegs(data || []); // a failed refresh keeps what is shown
     // A car asked for on New Request, while the request still waits for one
@@ -72,6 +69,8 @@ const JourneyCard = ({ request, userId }) => {
   // The pickup this passenger is waiting for: the first one until they are picked up, then the
   // return. A one-way request may have its car without a planned trip.
   const outward = legs.find((l) => l.leg === 'out');
+  // Going and coming back in the same car is one trip with one bill, written under the last journey
+  const lastOnTrip = (tripId) => legs.filter((l) => l.trip_id === tripId && l.status === 'dropped').pop();
   const waiting = (l) => l?.status === 'planned' && ['planned', 'in_progress'].includes(l.trip?.status);
   const nextPickup = waiting(outward) || (!outward && request.current_status === 'vehicle_assigned') ? 'out'
     : waiting(legs.find((l) => l.leg === 'return')) ? 'return' : null;
@@ -136,7 +135,6 @@ const JourneyCard = ({ request, userId }) => {
                   <span className="text-gray-600">on {l.trip?.trip_number}</span>
                   <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${ts.cls}`}>{ts.label}</span>
                   <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${ls.cls}`}>{ls.label}</span>
-                  {l.billed_km != null && <span className="text-gray-600">{l.billed_km} km billed to you</span>}
                 </div>
                 {pickup && (
                   <p className="text-gray-700 flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-green-600" />
@@ -151,7 +149,7 @@ const JourneyCard = ({ request, userId }) => {
                   </p>
                 )}
                 {l.leg === 'out' && l.trip?.waits && l.trip?.status !== 'completed' && <p className="text-xs text-amber-700 mt-1">The car waits for you for the return.</p>}
-                {l.trip?.status === 'completed' && l.billed_km != null && (
+                {l.trip?.status === 'completed' && l.trip.meter_km != null && l === lastOnTrip(l.trip_id) && (
                   <p className="text-xs text-gray-600 mt-1.5 border-t border-gray-200 pt-1.5">{splitNote(l, sharedWith[l.trip_id])}</p>
                 )}
               </div>

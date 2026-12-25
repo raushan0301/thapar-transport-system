@@ -2,13 +2,13 @@ import React from 'react';
 import { AlertTriangle, Fuel, Receipt, Trash2, MessageSquare } from 'lucide-react';
 import { EXPENSE_LABELS } from '../../services/tripService';
 import { meterMismatch } from '../../utils/meterCheck';
+import { money } from '../../utils/tripBill';
 import { useAuth } from '../../context/AuthContext';
 import MeterCorrection, { CorrectedNote } from './MeterCorrection';
 
 // The driver's fuel, charges and meter photos, shown the same way to everyone: the driver
 // while the trip runs, and the requester, head, Registrar and Admin on the request.
 
-export const money = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 export const billTotal = (expenses) => (expenses || []).reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
 
 /** Each fuel fill and charge with its receipt. `onRemove(id)` adds a delete button. */
@@ -72,7 +72,7 @@ const Bills = ({ expenses }) => (expenses?.length ? (
 const LEGS = { out: 'Outward', return: 'Return' };
 
 // One car trip: its photos and bills belong to the whole car
-const CarLog = ({ car }) => {
+const CarLog = ({ car, request }) => {
   const { profile } = useAuth();
   // Once the Admin has gone over both readings, there is nothing left to warn about
   const checked = car.correction?.from.closing_meter != null;
@@ -84,15 +84,15 @@ const CarLog = ({ car }) => {
       <MeterPhotos of={car} />
       {!checked && (
         <MeterWarning meterKm={car.meter_km} gpsKm={car.gps_distance_km} gapMinutes={car.gps_gap_minutes}>
-          {Number(car.meter_km) > Number(car.gps_distance_km) && ' The bill does not use the meter: it counts only the km with the passenger in the car.'}
+          {' '}The bill uses the meter readings.
         </MeterWarning>
       )}
       <CorrectedNote correction={car.correction} />
-      {profile?.role === 'admin' && car.opening_meter != null && <MeterCorrection car={car} />}
+      {profile?.role === 'admin' && car.opening_meter != null && <MeterCorrection car={car} rate={request.rate_per_km} />}
       <Bills expenses={car.expenses} />
       {car.shared_with > 0 && car.expenses.length > 0 && (
         <p className="text-xs text-gray-500">
-          These bills are for the whole car, which also carried {car.shared_with} other {car.shared_with === 1 ? 'person' : 'people'}. This request counts only its own share of them.
+          These bills are for the whole trip, which also carried other requests.
         </p>
       )}
       {car.driver_remarks && (
@@ -116,7 +116,7 @@ const TripBills = ({ request, log }) => (hasTripBills(request, log) ? (
       <MeterWarning meterKm={request.total_distance} gpsKm={request.gps_distance_km} gapMinutes={request.gps_gap_minutes}> The bill uses the meter readings.</MeterWarning>
     )}
     <Bills expenses={log?.expenses} />
-    {log?.car_trips?.map((car) => <CarLog key={car.id} car={car} />)}
+    {log?.car_trips?.map((car) => <CarLog key={car.id} car={car} request={request} />)}
   </div>
 ) : null);
 

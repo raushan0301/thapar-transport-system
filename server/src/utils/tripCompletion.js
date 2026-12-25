@@ -56,7 +56,7 @@ const confirmTrip = async (db, trip) => {
         || Math.max(0, (Number(trip.closing_meter) || 0) - (Number(trip.opening_meter) || 0));
     const now = new Date().toISOString();
 
-    const { data, error } = await db.from('transport_requests')
+    let update = db.from('transport_requests')
         .update({
             current_status: 'completed',
             total_distance: Math.round(distance),
@@ -66,9 +66,10 @@ const confirmTrip = async (db, trip) => {
             updated_at: now,
         })
         .eq('id', trip.id)
-        .eq('current_status', 'travel_completed') // a second click does nothing
-        .select('*')
-        .maybeSingle();
+        .eq('current_status', 'travel_completed'); // a second click does nothing
+    // Nor is a distance confirmed that the Admin is correcting at this very moment
+    if (trip.total_distance != null) update = update.eq('total_distance', trip.total_distance);
+    const { data, error } = await update.select('*').maybeSingle();
     if (error) throw error;
     if (!data) return null;
 

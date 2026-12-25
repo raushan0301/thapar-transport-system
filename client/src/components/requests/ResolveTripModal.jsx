@@ -9,6 +9,7 @@ import { getDriverLog } from '../../utils/driverLog';
 import { fetchTripLog } from '../../services/tripService';
 import TripBills, { hasTripBills } from '../common/TripBills';
 import { onTripChanged } from '../../utils/tripEvents';
+import { tripsKm } from '../../utils/tripBill';
 
 /**
  * The Admin settles a trip whose requester reported a problem: checks the reading and
@@ -22,8 +23,8 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
   const [ready, setReady] = useState(false);
   const [requestAttachments, setRequestAttachments] = useState([]);
   const [bills, setBills] = useState(null); // the driver's receipts and meter photos
-  // Set when the request rode on a shared trip (or a trip with a return): its distance is
-  // this passenger's share, not a meter reading of its own
+  // Set when the request rode on a planned trip: its distance is the car's meter, which is
+  // corrected with the car's readings and not typed in here
   const [sharedLegs, setSharedLegs] = useState(null);
   const [formData, setFormData] = useState({
     opening_meter: String(request.opening_meter ?? ''),
@@ -34,7 +35,7 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
 
   // The car trips this request rode on, with their meters
   const loadLegs = () => supabase.from('trip_legs')
-    .select('leg, status, billed_km, trip:trips(trip_number, opening_meter, closing_meter, meter_km, loaded_km)')
+    .select('leg, status, trip:trips(trip_number, opening_meter, closing_meter, meter_km)')
     .eq('request_id', request.id).neq('status', 'cancelled');
 
   // After a meter correction made here: the new readings, leaving the form as it is
@@ -63,7 +64,6 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
       setRequestAttachments(files.data || []);
       setFormData((prev) => ({
         ...prev,
-        ...(onTrip ? { opening_meter: '0', closing_meter: String(request.total_distance ?? '') } : {}),
         rate_per_km: prev.rate_per_km || (settings?.data?.per_km_rate ?? ''),
       }));
       setReady(true);
@@ -83,7 +83,12 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
     }));
   };
 
+  // The planned trips, each once, with this request's journeys on it
+  const carTrips = [...new Map((sharedLegs || []).map((l) => [l.trip?.trip_number, l.trip])).values()].map((trip) => ({
+    ...trip, legs: sharedLegs.filter((l) => l.trip?.trip_number === trip?.trip_number),
+  }));
   const calculateDistance = () => {
+    if (sharedLegs) return tripsKm(carTrips.filter((t) => t.legs.some((l) => l.status === 'dropped'))) || 0;
     const opening = parseFloat(formData.opening_meter) || 0;
     const closing = parseFloat(formData.closing_meter) || 0;
     return Math.max(0, closing - opening);
@@ -96,6 +101,17 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
   };
 
   const validateForm = () => {
+    if (sharedLegs) {
+      if (!calculateDistance()) {
+        toast.error('This trip has no meter distance yet');
+        return false;
+      }
+      if (formData.rate_per_km === '' || !(parseFloat(formData.rate_per_km) >= 0)) {
+        toast.error('Enter the rate per km');
+        return false;
+      }
+      return true;
+    }
     if (!formData.opening_meter || !formData.closing_meter || !formData.rate_per_km) {
       toast.error('Please fill in all required fields');
       return false;
@@ -356,14 +372,14 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
           <div className="space-y-4">
             {sharedLegs && (
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-900 space-y-1">
-                <p className="font-semibold">This passenger rode on a planned trip. The meter belongs to the whole car.</p>
-                {sharedLegs.map((l, i) => (
-                  <p key={i}>
-                    {l.leg === 'return' ? 'Return' : 'Outward'} on {l.trip?.trip_number}: car meter {l.trip?.opening_meter ?? '—'} → {l.trip?.closing_meter ?? '—'}
-                    {' '}({l.trip?.meter_km ?? '—'} km, {l.trip?.loaded_km ?? '—'} km with passengers) · this passenger's share {l.billed_km ?? '—'} km
-                    {l.status === 'no_show' ? ' (no-show)' : ''}
+                <p className="font-semibold">The bill is the car meter's distance for the whole trip.</p>
+                {carTrips.map((t) => (
+                  <p key={t.trip_number}>
+                    {t.trip_number} ({t.legs.map((l) => `${l.leg === 'return' ? 'Return' : 'Outward'}${l.status === 'no_show' ? ', no-show' : ''}`).join(' and ')}):
+                    {' '}car meter {t.opening_meter ?? '—'} → {t.closing_meter ?? '—'} ({t.meter_km ?? '—'} km)
                   </p>
                 ))}
+                <p>If a reading is wrong, use "Correct the meter reading" above. The bill follows it.</p>
               </div>
             )}
             <div className={sharedLegs ? 'hidden' : ''}>
@@ -383,9 +399,9 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
               />
             </div>
 
-            <div>
+            <div className={sharedLegs ? 'hidden' : ''}>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                {sharedLegs ? "Distance billed to this passenger (km)" : 'Closing Meter Reading (km)'} <span className="text-red-500">*</span>
+                Closing Meter Reading (km) <span className="text-red-500">*</span>
               </label>
               <input
                 type="number"
@@ -401,7 +417,7 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
             </div>
 
             {/* Distance Display */}
-            {formData.opening_meter && formData.closing_meter && (
+            {(sharedLegs || (formData.opening_meter && formData.closing_meter)) && (
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
                 <div className="flex items-center space-x-2">
                   <Calculator className="w-5 h-5 text-blue-600" />
@@ -431,7 +447,7 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
             </div>
 
             {/* Amount Display */}
-            {formData.opening_meter && formData.closing_meter && formData.rate_per_km && (
+            {(sharedLegs || (formData.opening_meter && formData.closing_meter)) && formData.rate_per_km && (
               <div className="bg-green-50 border border-green-200 rounded-lg p-4">
                 <div className="flex items-center space-x-2">
                   <DollarSign className="w-5 h-5 text-green-600" />

@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Camera, ExternalLink, Flag, Gauge, Plus } from 'lucide-react';
 import { EXPENSE_LABELS } from '../../services/tripService';
-import { BillList, billTotal, money } from '../common/TripBills';
+import { BillList, billTotal } from '../common/TripBills';
+import { money } from '../../utils/tripBill';
 import { checkMeterKm } from '../../utils/meterCheck';
 
 // The forms a driver fills in on a trip: opening meter, fuel and charges, closing meter.

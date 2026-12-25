@@ -1,9 +1,8 @@
-// Shared trips in Export Data.
+// Planned trips in Export Data.
 //
-// A shared trip is one run of the car (campus to campus, meter to meter) carrying
-// several requests. Each request is billed only its own share of the km driven with
-// passengers; the Transport Office pays for the empty km. These helpers add that
-// picture to the request reports and build the per-run "Shared Trips" report.
+// A trip is one run of the car (campus to campus, meter to meter), which may carry several
+// requests. It has one bill, its meter distance, and each of its requests shows that bill.
+// These helpers make sure a report counts it once, and build the per-run "Shared Trips" report.
 
 import { supabase } from '../services/supabase';
 import { LEG_LABEL } from '../services/sharedTripsApi';
@@ -28,38 +27,52 @@ const inChunks = async (ids, fetchChunk) => {
   return out;
 };
 
+const readings = (legs, field) => (legs.every((l) => l.trip[field] == null) ? null
+  : legs.map((l) => l.trip[field] ?? '—').join(' / '));
+
 /**
- * Adds `shared` to each request that rode on a shared trip:
- * { trips: ['TP-2026-0004', …], run_km, shared_with }. Others get `shared: null`.
- * run_km is the meter km of the whole car run(s); shared_with counts the other
- * people who were in the car (no-shows and cancelled journeys left out).
+ * Adds to each request that rode on a planned trip:
+ * - shared: { trips: ['TP-2026-0004', …], opening, closing }, the readings of the car. With one
+ *   car out and another back, both, in the order of `trips`: '10000 / 500'
+ * - bill: { km, amount, note }, what this row adds to the report. A trip that is counted in another
+ *   request's row is left out here, and `note` says where it is.
+ * Others get `shared: null` and their own km and amount.
  */
 export const attachSharedInfo = async (requests) => {
+  const own = (r) => ({ ...r, shared: null, bill: { km: r.total_distance, amount: r.total_amount, note: null } });
   if (!requests.length) return requests;
   const legs = await inChunks(requests.map((r) => r.id), (ids) => supabase.from('trip_legs')
-    .select('request_id, trip_id, status, billed_km, trip:trips(trip_number, status, meter_km)')
+    .select('request_id, trip_id, status, trip:trips(trip_number, status, opening_meter, closing_meter, meter_km)')
     .in('request_id', ids).neq('status', 'cancelled'));
-  if (!legs.length) return requests.map((r) => ({ ...r, shared: null }));
 
-  const tripIds = [...new Set(legs.map((l) => l.trip_id))];
-  const allLegs = await inChunks(tripIds, (ids) => supabase.from('trip_legs')
-    .select('trip_id, request_id, persons, status').in('trip_id', ids));
-
+  const rodeIn = (r) => [...new Map(legs.filter((l) => l.request_id === r.id && l.status === 'dropped' && l.trip?.status === 'completed')
+    .map((l) => [l.trip_id, l])).values()];
+  // trip id → the request that shows its bill in this report: the first with an amount, so that
+  // it is not lost while another one still waits to be confirmed; otherwise the first with km
+  const countedIn = {};
+  [requests.filter((r) => r.total_amount != null), requests.filter((r) => r.total_distance != null)].forEach((some) => {
+    some.forEach((r) => rodeIn(r).forEach((l) => { countedIn[l.trip_id] = countedIn[l.trip_id] || r.request_number; }));
+  });
   return requests.map((r) => {
-    const mine = legs.filter((l) => l.request_id === r.id);
-    if (!mine.length) return { ...r, shared: null };
-    const trips = [...new Set(mine.map((l) => l.trip_id))];
-    // The most others in the car on any one of this request's runs
-    const sharedWith = Math.max(0, ...trips.map((t) => allLegs
-      .filter((l) => l.trip_id === t && l.request_id !== r.id && !['cancelled', 'no_show'].includes(l.status))
-      .reduce((n, l) => n + l.persons, 0)));
-    const runKm = trips.reduce((n, t) => n + (Number(mine.find((l) => l.trip_id === t)?.trip?.meter_km) || 0), 0);
+    const mine = [...new Map(legs.filter((l) => l.request_id === r.id && l.trip).map((l) => [l.trip_id, l])).values()];
+    if (!mine.length) return own(r);
+    const shared = {
+      trips: mine.map((l) => l.trip.trip_number),
+      opening: readings(mine, 'opening_meter'),
+      closing: readings(mine, 'closing_meter'),
+    };
+    const base = { ...own(r), shared };
+    if (r.total_distance == null) return base; // no bill yet
+    const rode = rodeIn(r);
+    const elsewhere = rode.filter((l) => countedIn[l.trip_id] !== r.request_number);
+    if (!elsewhere.length) return base;
+    const km = rode.filter((l) => !elsewhere.includes(l)).reduce((n, l) => n + (Number(l.trip.meter_km) || 0), 0);
     return {
-      ...r,
-      shared: {
-        trips: trips.map((t) => mine.find((l) => l.trip_id === t)?.trip?.trip_number).filter(Boolean),
-        run_km: runKm ? round2(runKm) : null,
-        shared_with: sharedWith,
+      ...base,
+      bill: {
+        km,
+        amount: r.total_amount == null ? null : round2(km * (Number(r.rate_per_km) || 0)),
+        note: elsewhere.map((l) => `${l.trip.trip_number} is billed once, in ${countedIn[l.trip_id]}`).join('; '),
       },
     };
   });
@@ -67,18 +80,17 @@ export const attachSharedInfo = async (requests) => {
 
 /** Extra columns for a request row in the request reports. */
 export const sharedColumns = (r) => ({
-  'Shared Trip(s)': r.shared ? r.shared.trips.join(', ') : 'No',
-  'Car Run KM (whole trip)': r.shared?.run_km ?? '—',
-  'Shared With (people)': r.shared ? r.shared.shared_with : '—',
+  'Planned Trip(s)': r.shared ? r.shared.trips.join(', ') : '—',
+  'Bill Note': r.bill?.note || '—',
 });
 
 /** Completed shared trips (car runs), optionally by trip date. */
 export const loadSharedTrips = async ({ start, end } = {}) => {
   let q = supabase.from('trips')
     .select(`id, trip_number, trip_date, start_time, status, waits, opening_meter, closing_meter,
-      meter_km, loaded_km, gps_distance_km,
+      meter_km, gps_distance_km,
       vehicle:vehicles(vehicle_number, vehicle_type), driver:drivers(full_name),
-      legs:trip_legs(leg, status, persons, solo_km, billed_km,
+      legs:trip_legs(leg, status,
         request:transport_requests(request_number, department, rate_per_km, user:users!transport_requests_user_id_fkey(full_name))),
       expenses:trip_expenses(kind, litres, amount)`)
     .eq('status', 'completed')
@@ -98,18 +110,15 @@ export const countSharedTrips = async () => {
 // The figures for one car run
 export const tripFigures = (t) => {
   const meter = Number(t.meter_km) || 0;
-  const loaded = Number(t.loaded_km) || 0;
-  const empty = Math.max(0, round2(meter - loaded));
   const rode = (t.legs || []).filter((l) => RODE.includes(l.status));
   const noShows = (t.legs || []).filter((l) => l.status === 'no_show');
-  // The rate the passengers were billed at (set when they confirm), if any has confirmed
-  const rate = Number(rode.find((l) => l.request?.rate_per_km != null)?.request?.rate_per_km);
+  // The rate it was billed at (set when a requester confirms), if any has confirmed
+  const billedAt = rode.find((l) => l.request?.rate_per_km != null)?.request?.rate_per_km;
+  const rate = billedAt == null ? null : Number(billedAt);
   const sum = (kind) => (t.expenses || []).filter((e) => kind(e.kind)).reduce((n, e) => n + (Number(e.amount) || 0), 0);
   return {
-    meter, loaded, empty, rode, noShows,
-    people: rode.reduce((n, l) => n + l.persons, 0),
-    billed: round2(rode.reduce((n, l) => n + (Number(l.billed_km) || 0), 0)),
-    emptyCost: Number.isFinite(rate) && empty ? round2(empty * rate) : null,
+    meter, rode, noShows, rate,
+    amount: rate == null ? null : round2(meter * rate),
     litres: round2((t.expenses || []).filter((e) => e.kind === 'fuel').reduce((n, e) => n + (Number(e.litres) || 0), 0)),
     fuelAmount: round2(sum((k) => k === 'fuel')),
     otherAmount: round2(sum((k) => k !== 'fuel')),
@@ -127,13 +136,10 @@ export const sharedTripRows = (trips) => trips.map((t, idx) => {
     'Driver': t.driver?.full_name || '—',
     'Opening KM': t.opening_meter ?? '—',
     'Closing KM': t.closing_meter ?? '—',
-    'Meter KM (whole run)': f.meter || '—',
-    'KM with Passengers': f.loaded || '—',
-    'Empty KM (paid by office)': f.empty,
-    'Office Cost of Empty KM (₹)': f.emptyCost ?? '—',
-    'Passengers (people)': f.people,
-    'KM Billed to Passengers': f.billed,
-    'Billed To': f.rode.map((l) => `${l.request?.request_number} ${l.request?.user?.full_name || ''} (${LEG_LABEL[l.leg]}): ${l.billed_km ?? '—'} km`).join('; ') || '—',
+    'KM Billed (car meter)': f.meter || '—',
+    'Rate (₹/km)': f.rate ?? '—',
+    'Bill (₹)': f.amount ?? '—',
+    'Requests': f.rode.map((l) => `${l.request?.request_number} ${l.request?.user?.full_name || ''} (${LEG_LABEL[l.leg]})`).join('; ') || '—',
     'No-shows': f.noShows.map((l) => l.request?.request_number).join(', ') || 'None',
     'Car Waited for Return': t.waits ? 'Yes' : 'No',
     'Fuel (L)': f.litres || '—',
@@ -150,9 +156,7 @@ export const sharedTripSummary = (trips) => {
   const total = (k) => round2(all.reduce((n, f) => n + (Number(f[k]) || 0), 0));
   return [
     [trips.length, 'Car Runs'],
-    [`${total('meter')} km`, 'Meter KM'],
-    [`${total('loaded')} km`, 'KM with Passengers'],
-    [`${total('empty')} km`, 'Empty KM (office)'],
-    [total('people'), 'Passengers'],
+    [`${total('meter')} km`, 'KM Billed'],
+    [`₹${total('amount')}`, 'Total Bill'],
   ];
 };

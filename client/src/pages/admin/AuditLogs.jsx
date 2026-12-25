@@ -208,6 +208,8 @@ const AuditLogs = () => {
       const reading = (m) => (m.closing_meter == null ? `opening ${m.opening_meter}` : `${m.opening_meter} → ${m.closing_meter}`);
       corrections.forEach(({ id, metadata: m, created_at, requestId }) => {
         const r = requestById[requestId];
+        const bill = (m.bills || []).find(b => b.request_id === requestId);
+        const billed = (b) => `${b.km} km${b.amount != null ? ` (₹${b.amount})` : ''}`;
         evtList.push({
           id: `meter-${id}-${requestId}`, type: 'meter_corrected',
           timestamp: created_at,
@@ -215,7 +217,7 @@ const AuditLogs = () => {
           userName: r?.user?.full_name, userEmail: r?.user?.email,
           userDept: r?.user?.department, destination: r?.place_of_visit,
           actor: m.by, actorRole: 'admin',
-          detail: `Car meter of ${m.trip_number} changed from ${reading(m.from)} to ${reading(m.to)} km. Reason: "${m.reason}"`,
+          detail: `Car meter of ${m.trip_number} changed from ${reading(m.from)} to ${reading(m.to)} km.${bill ? ` Bill changed from ${billed(bill.from)} to ${billed(bill.to)}.` : ''} Reason: "${m.reason}"`,
         });
       });
 

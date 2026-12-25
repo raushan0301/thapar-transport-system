@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pencil } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { correctTripMeter, IST_DATE_TIME } from '../../services/sharedTripsApi';
+import { money } from '../../utils/tripBill';
 
 const input = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
 const label = 'block text-sm font-medium text-gray-700 mb-1';
@@ -19,8 +20,11 @@ export const CorrectedNote = ({ correction }) => (correction ? (
   </div>
 ) : null);
 
-/** Admin only: a button that opens a small form to fix the meter reading of a car trip. */
-const MeterCorrection = ({ car }) => {
+/**
+ * Admin only: a button that opens a small form to fix the meter reading of a car trip.
+ * rate: the ₹ per km the request was billed at, once it has a bill.
+ */
+const MeterCorrection = ({ car, rate }) => {
   const [open, setOpen] = useState(false);
   const [opening, setOpening] = useState('');
   const [closing, setClosing] = useState('');
@@ -74,14 +78,17 @@ const MeterCorrection = ({ car }) => {
           </label>
         )}
       </div>
-      {km > 0 && <p className="text-sm text-gray-900">The car drove <b>{km} km</b>.</p>}
+      {km > 0 && (
+        <p className="text-sm text-gray-900">
+          This trip will be billed for <b>{km} km</b>{rate != null ? <> × ₹{rate} = <b>{money(km * rate)}</b></> : ''} (now {car.meter_km} km).
+        </p>
+      )}
       <label className="block">
         <span className={label}>Reason</span>
         <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="e.g. The photo shows 10110, not 15000" className={input} />
       </label>
       <p className="text-xs text-gray-600">
-        The old reading stays in the Audit Log. Bills do not change: they count the km with the passenger in the car
-        {km > 0 && car.loaded_km > km ? `, which is ${car.loaded_km} km here, more than this reading. Check that it is right` : ''}.
+        The old reading stays in the Audit Log.{finished ? ' The bill changes to the new distance, and the requester is told.' : ''}
       </p>
       <div className="flex gap-2">
         <button type="button" onClick={() => setOpen(false)} disabled={busy} className="px-4 py-2 border border-gray-300 bg-white rounded-lg text-sm font-semibold text-gray-700">Cancel</button>

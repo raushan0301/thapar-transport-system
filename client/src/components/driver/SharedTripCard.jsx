@@ -12,7 +12,8 @@ import { guestOf } from '../../utils/driverLog';
 import CallLink from './CallLink';
 import { SetupNeeded } from './SetupSteps';
 import { RunningTrip, StartMeter } from './TripForms';
-import { BillList, billTotal, money } from '../common/TripBills';
+import { BillList, billTotal } from '../common/TripBills';
+import { money } from '../../utils/tripBill';
 
 /**
  * A trip with a stop list, for the driver: start with the opening meter, then at each
@@ -164,7 +165,7 @@ const SharedTripCard = ({ trip, onChanged }) => {
         )}
         {trip.status === 'completed' && (
           <div className="space-y-3">
-            <p className="text-sm text-gray-600">Finished: {trip.meter_km} km on the meter, {trip.loaded_km} km with passengers. Sent to the passengers to confirm.</p>
+            <p className="text-sm text-gray-600">Finished: {trip.meter_km} km on the meter. Sent to the passengers to confirm.</p>
             {trip.expenses?.length > 0 && (
               <>
                 <p className="text-sm font-bold text-gray-900">Fuel &amp; charges: {money(billTotal(trip.expenses))}</p>

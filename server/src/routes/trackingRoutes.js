@@ -14,7 +14,7 @@ const {
     TRACKING, trackingWindow, pointsCountFrom, isTrackingOpen, giveWayToNextTrip, liveState, cleanPoint, tripClock, meterMismatch,
 } = require('../services/trackingService');
 const { isTripHead } = require('../utils/tripHelpers');
-const { requestsInTrips, loadTrip, meterCorrections } = require('../services/tripService');
+const { requestsInTrips, loadTrip, meterCorrections, carsRiddenIn, billedKm } = require('../services/tripService');
 const { matrix } = require('../services/tripPlanner');
 const store = require('../services/trackingStore');
 const realtime = require('../realtime/socket');
@@ -214,12 +214,12 @@ const sharedTripOf = async (requestId) => {
 /**
  * Every finished run a request rode on (outward and return), oldest first: the GPS points
  * while this passenger was aboard (the office sees each whole run), the first pickup, the
- * outward drop, the km billed in all, and each car's own GPS and meter distance. Null if it
+ * outward drop, the km billed (the cars' meters), and each car's own GPS and meter distance. Null if it
  * has no finished run.
  */
 const finishedRuns = async (requestId, isOffice) => {
     const { data: legs } = await supabaseAdmin.from('trip_legs')
-        .select('leg, picked_up_at, dropped_at, billed_km, trip:trips(id, trip_number, status, started_at, ended_at, meter_km, gps_distance_km, gps_gap_minutes), stops:trip_stops(kind, address, lat, lng)')
+        .select('leg, status, picked_up_at, dropped_at, trip:trips(id, trip_number, status, started_at, ended_at, meter_km, gps_distance_km, gps_gap_minutes), stops:trip_stops(kind, address, lat, lng)')
         .eq('request_id', requestId).eq('status', 'dropped');
     const runs = (legs || []).filter((l) => l.trip?.status === 'completed')
         .sort((a, b) => String(a.picked_up_at).localeCompare(String(b.picked_up_at)));
@@ -237,10 +237,8 @@ const finishedRuns = async (requestId, isOffice) => {
         return s ? { address: s.address, lat: s.lat, lng: s.lng } : null;
     };
     const out = runs.find((l) => l.leg === 'out') || runs[0];
-    // Going and coming back in the same car is one drive on its meter
-    const cars = [...new Map(runs.map((l) => [l.trip.id, l.trip])).values()];
     return {
-        cars: cars.map((t) => ({
+        cars: carsRiddenIn(runs).map((t) => ({
             trip_number: t.trip_number,
             distance_km: t.gps_distance_km,
             gap_minutes: t.gps_gap_minutes,
@@ -253,7 +251,7 @@ const finishedRuns = async (requestId, isOffice) => {
         started_at: isOffice ? runs[0].trip.started_at : runs[0].picked_up_at,
         pickup: stopOf(runs[0], 'pickup'),
         destination: stopOf(out, 'drop'),
-        billed_km: Math.round(runs.reduce((n, l) => n + (Number(l.billed_km) || 0), 0) * 100) / 100,
+        billed_km: billedKm(runs),
     };
 };
 
@@ -319,7 +317,7 @@ const sendSharedTracking = async (req, res, request, { legId, tripId }) => {
             stops_before: ahead.length,
             eta,
             others: live.filter((l) => l.request_id !== request.id).reduce((n, l) => n + l.persons, 0),
-            my_leg: myLeg ? { leg: myLeg.leg, status: myLeg.status, picked_up_at: myLeg.picked_up_at, dropped_at: myLeg.dropped_at, billed_km: myLeg.billed_km } : null,
+            my_leg: myLeg ? { leg: myLeg.leg, status: myLeg.status, picked_up_at: myLeg.picked_up_at, dropped_at: myLeg.dropped_at } : null,
         },
         trip: {
             id: request.id,
@@ -329,10 +327,8 @@ const sendSharedTracking = async (req, res, request, { legId, tripId }) => {
             pickup: replay ? replay.pickup : stopNow('pickup'),
             destination: replay ? replay.destination : stopNow('drop'),
             place_of_visit: request.place_of_visit,
-            // What the GPS and the meter measured is the whole car's drive; the request is
-            // billed only for the part with this passenger aboard, so that is kept apart
             gps: { ...(replay?.cars[0] || { distance_km: null, meter_km: null, meter_mismatch: null }), cars: replay?.cars || [] },
-            billed_km: replay ? (request.total_distance ?? replay.billed_km) : null,
+            billed_km: replay ? replay.billed_km : null,
             ...windowInfo(clock),
         },
         state: myLeg && ['dropped', 'no_show'].includes(myLeg.status) ? 'ended'
@@ -389,6 +385,7 @@ router.get('/trips/:id', async (req, res) => {
                     meter_km: trip.total_distance,
                     meter_mismatch: meterMismatch(trip.gps_distance_km, trip.total_distance),
                 },
+                billed_km: trip.total_distance,
                 ...windowInfo(trip),
             },
             state: liveState(trip, last?.recorded_at),

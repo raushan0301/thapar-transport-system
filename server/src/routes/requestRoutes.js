@@ -108,7 +108,7 @@ router.post('/:requestId/confirm-trip', async (req, res) => {
         const trip = await loadOwnFinishedTrip(req, res);
         if (!trip) return;
         const done = await confirmTrip(supabaseAdmin, trip);
-        if (!done) return res.status(409).json({ success: false, message: 'This trip was already confirmed' });
+        if (!done) return res.status(409).json({ success: false, message: 'This trip was already confirmed, or has just changed. Refresh the page and check it' });
         return res.json({ success: true, message: 'Trip confirmed', data: done });
     } catch (err) {
         console.error('Error confirming trip:', err);

@@ -418,7 +418,7 @@ router.post('/:id/cancel', handle(async (req, res) => {
 
 // The meter as the driver left it cannot be changed by anyone but the Admin, and every change
 // keeps the reading it replaced. While the car is out only the opening reading exists.
-// Bills stay as they are: they count the km with the passenger in the car, not the meter.
+// The bills of its requests follow the new reading: they always use the meter's distance.
 const MAX_METER = 9999999;
 router.post('/:id/correct-meter', handle(async (req, res) => {
     if (!isAdmin(req)) return fail(res, 403, 'Only the Admin can correct a meter reading');
@@ -439,9 +439,12 @@ router.post('/:id/correct-meter', handle(async (req, res) => {
     if (finished && closing <= opening) return fail(res, 400, `Closing reading must be more than the opening reading (${opening})`);
     if (Math.max(opening, closing || 0) > MAX_METER) return fail(res, 400, 'This meter reading is too large');
     if (!reason) return fail(res, 400, 'Please say why the reading is being corrected');
-    if (opening === trip.opening_meter && closing === trip.closing_meter) return fail(res, 400, 'These are the readings already saved');
+    const meterKm = finished ? closing - opening : null;
+    const bills = finished ? await trips.billChanges(trip.id, meterKm) : [];
+    // The same readings are taken again only to finish a correction whose bills were not all saved
+    if (opening === trip.opening_meter && closing === trip.closing_meter && !bills.length) return fail(res, 400, 'These are the readings already saved');
 
-    // Logged first, so a reading can never change without a record of the old one
+    // Logged first, so a reading or a bill can never change without a record of the old one
     const { data: legs, error: legsError } = await db.from('trip_legs').select('request_id').eq('trip_id', trip.id).neq('status', 'cancelled');
     if (legsError) throw legsError;
     const { data: entry, error: logError } = await db.from('audit_logs').insert([{
@@ -454,11 +457,11 @@ router.post('/:id/correct-meter', handle(async (req, res) => {
             reason,
             from: { opening_meter: trip.opening_meter, closing_meter: trip.closing_meter },
             to: { opening_meter: opening, closing_meter: closing },
+            bills: bills.map(({ request, from, to }) => ({ request_id: request.id, from, to })),
         },
     }]).select('id').single();
     if (logError) throw logError;
 
-    const meterKm = finished ? closing - opening : null;
     let change = db.from('trips').update({
         opening_meter: opening,
         ...(finished ? { closing_meter: closing, meter_km: meterKm, gps_meter_mismatch: meterMismatch(trip.gps_distance_km, meterKm) } : {}),
@@ -470,7 +473,32 @@ router.post('/:id/correct-meter', handle(async (req, res) => {
         if (saveError) throw saveError;
         return fail(res, 409, 'This trip has just changed. Refresh the page and try again');
     }
-    res.json({ success: true, message: `Meter reading of ${trip.trip_number} corrected`, trip: saved });
+
+    // The bills: once more if a requester confirmed at that very moment
+    const changed = new Map(bills.map((b) => [b.request.id, b]));
+    for (let tries = 0; finished && tries < 3; tries += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        const due = await trips.billChanges(trip.id);
+        if (!due.length) break;
+        for (const { request, from, to } of due) {
+            // eslint-disable-next-line no-await-in-loop
+            const { error: billError } = await db.from('transport_requests')
+                .update({ total_distance: to.km, ...(to.amount != null ? { total_amount: to.amount } : {}), updated_at: new Date().toISOString() })
+                .eq('id', request.id).eq('current_status', request.current_status);
+            if (billError) throw billError;
+            changed.set(request.id, { request, from: changed.get(request.id)?.from || from, to });
+        }
+    }
+    const money = (b) => `${b.km} km${b.amount != null ? `, ₹${b.amount}` : ''}`;
+    await notify([...changed.values()].map(({ request, from, to }) => ({
+        user_id: request.user_id,
+        title: 'Trip Distance Corrected',
+        message: `The Transport Office corrected the car meter of your trip ${request.request_number}. You are now billed ${money(to)} (before: ${money(from)}).`,
+        type: 'info',
+        related_request_id: request.id,
+    })));
+    const now = [...changed.values()].map(({ request, to }) => `${request.request_number} is billed ${money(to)}`).join('; ');
+    res.json({ success: true, message: `Meter reading of ${trip.trip_number} corrected.${now ? ` ${now}.` : ''}`, trip: saved });
 }));
 
 // ─── Join a car already going ───────────────────────────────────────────────
@@ -916,21 +944,17 @@ router.post('/:id/finish', upload.single('photo'), handle(async (req, res) => {
     const now = new Date().toISOString();
     const meterKm = Math.round(closing - Number(trip.opening_meter));
 
-    // Split the driving among the passengers (only km with someone on board)
     let points = [];
     try {
         points = await store.loadPoints(trip.id, { by: 'trip_id', from: trip.started_at || undefined });
     } catch (err) {
         logger.error('Loading trip GPS failed:', err.message || err);
     }
-    const split = trips.splitTrip(trip.stops, live, points);
-    // GPS covers part of the drive at best: never bill more km than the meter shows
-    const scale = split.loadedKm > meterKm ? meterKm / split.loadedKm : 1;
     const gps = points.length > 1 ? summarise(points) : null;
 
     const { data, error } = await db.from('trips').update({
         status: 'completed', closing_meter: Math.round(closing), closing_meter_photo: photo.url, ended_at: now,
-        meter_km: meterKm, loaded_km: Math.round(split.loadedKm * scale * 100) / 100,
+        meter_km: meterKm,
         gps_distance_km: gps ? gps.distanceKm : null, gps_points: points.length,
         gps_gap_minutes: gps ? gps.gapMinutes : null, gps_meter_mismatch: gps ? meterMismatch(gps.distanceKm, meterKm) : null,
         driver_remarks: String(req.body?.remarks || '').trim().slice(0, 1000) || null,
@@ -938,10 +962,6 @@ router.post('/:id/finish', upload.single('photo'), handle(async (req, res) => {
     if (error) throw error;
     if (!data) return fail(res, 409, 'This trip has already been finished');
 
-    for (const leg of live) {
-        // eslint-disable-next-line no-await-in-loop
-        await db.from('trip_legs').update({ billed_km: Math.round((split.billedByLeg[leg.id] || 0) * scale * 100) / 100 }).eq('id', leg.id);
-    }
     const ids = requestIdsOf(trip);
     const closed = await trips.closeFinishedRequests(ids);
     await trips.freeIfIdle(trip.vehicle_id, trip.driver_id);
@@ -1113,7 +1133,7 @@ router.get('/:id', handle(async (req, res) => {
             started_at: trip.started_at, ended_at: trip.ended_at,
             vehicle: trip.vehicle && { vehicle_number: trip.vehicle.vehicle_number, vehicle_type: trip.vehicle.vehicle_type },
             driver: trip.driver && { full_name: trip.driver.full_name, phone: trip.driver.phone },
-            legs: mine.map((l) => ({ id: l.id, leg: l.leg, persons: l.persons, status: l.status, solo_km: l.solo_km, billed_km: l.billed_km, picked_up_at: l.picked_up_at, dropped_at: l.dropped_at })),
+            legs: mine.map((l) => ({ id: l.id, leg: l.leg, persons: l.persons, status: l.status, solo_km: l.solo_km, picked_up_at: l.picked_up_at, dropped_at: l.dropped_at })),
             stops: trip.stops.filter((s) => mineIds.has(s.leg_id)),
             shared_with: others.reduce((s, l) => s + l.persons, 0),
         },
