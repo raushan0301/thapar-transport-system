@@ -90,7 +90,9 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
     && (l.leg === 'out' || keys.includes(`${l.request_id}:out`) || l.current_status === 'vehicle_assigned' || l.current_status === 'in_progress'));
   const seats = vehicles.find((v) => v.id === vehicleId);
   const legInfo = Object.fromEntries((plan?.legs || []).map((l) => [l.key, l]));
-  const shared = keys.length > 1;
+  // Shared means different requests in one car, not one person's outward and return
+  const people = new Set(keys.map((k) => byKey[k]?.request_id || k)).size;
+  const shared = people > 1;
   const outwards = keys.map((k) => byKey[k]).filter((l) => l?.leg === 'out');
   // The driver's licence has to last until the final stop
   const lastStop = plan?.stops?.[plan.stops.length - 1]?.planned_at;
@@ -102,7 +104,7 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
         <div className="p-5 border-b border-gray-200 flex items-start justify-between gap-3">
           <div>
             <h2 className="text-2xl font-bold text-gray-900">{shared ? 'Plan shared trip' : 'Plan trip'}</h2>
-            <p className="text-sm text-gray-600 mt-1">One run of the car, campus to campus. Each passenger gives the driver their own OTP.</p>
+            <p className="text-sm text-gray-600 mt-1">One run of the car, campus to campus. {shared ? 'Each passenger gives the driver their own OTP.' : 'The passenger gives the driver their OTP.'}</p>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="w-6 h-6" /></button>
         </div>
@@ -110,7 +112,7 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
         <div className="p-5 space-y-5">
           {/* Journeys on this trip */}
           <div>
-            <h3 className="font-semibold text-gray-900 mb-2">Passengers ({keys.length})</h3>
+            <h3 className="font-semibold text-gray-900 mb-2">{shared ? `Passengers (${people})` : `Journeys (${keys.length})`}</h3>
             <div className="space-y-2">
               {keys.map((k) => {
                 const l = byKey[k];
