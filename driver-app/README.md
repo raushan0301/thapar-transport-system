@@ -8,6 +8,25 @@ The app opens the live website (`server.url` in `capacitor.config.json`), so web
 changes reach drivers without a new APK. A new APK is only needed when something in
 this folder changes.
 
+## How location sharing works
+
+A minute after the phone is locked Android freezes the web page, and a closed app has no
+page at all. So from version 1.1 the page only hands over the driver's trips and a key
+(`TtmsDevice.shareTrips`), and Android does the rest (`android/app/src/main/java/com/ttms/driver`):
+
+- `TripLocationService` reads the GPS, saves each point on the phone and sends them every
+  15 seconds. It asks the server for the trips every 2 minutes and stops when the trip ends.
+- `TripSharing` and `TripAlarmReceiver` start it: at the time a trip's sharing opens, after
+  the phone restarts, after an update, and when a phone has closed the app.
+- `SharingStore` keeps the trips, the key and the waiting points on the phone.
+
+The key (`server/src/services/phoneKey.js`) can only send locations and read that driver's
+own schedule. It lasts 14 days and is renewed by itself.
+
+Version 1.0 shares from the page (`client/src/components/driver/DriverLocationSharing.jsx`).
+Android can't start sharing again by itself after "Force stop" in the phone's settings:
+the driver has to open the app.
+
 ## Build tools (once)
 
 - Node 20+

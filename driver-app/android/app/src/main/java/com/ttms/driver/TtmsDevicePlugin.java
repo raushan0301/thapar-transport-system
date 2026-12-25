@@ -71,6 +71,7 @@ public class TtmsDevicePlugin extends Plugin {
         ret.put("notifications", notifications);
         ret.put("ignoringBatteryOptimizations", battery);
         ret.put("missing", missing);
+        ret.put("locationEnabled", TripLocationService.gpsOn(getContext()));
         ret.put("manufacturer", Build.MANUFACTURER);
         ret.put("model", Build.MODEL);
         ret.put("androidVersion", Build.VERSION.RELEASE);
@@ -148,6 +149,53 @@ public class TtmsDevicePlugin extends Plugin {
             if (start(intent)) { call.resolve(); return; }
         }
         openAppDetails();
+        call.resolve();
+    }
+
+    // ── Location sharing, done by Android itself (TripLocationService) ──────
+
+    /** Takes over the driver's trips, and the key to send their locations with. */
+    @PluginMethod
+    public void shareTrips(PluginCall call) {
+        JSArray trips = call.getArray("trips");
+        String user = call.getString("user");
+        String key = call.getString("phoneKey");
+        String apiBase = call.getString("apiBase");
+        if (trips == null || user == null || key == null || apiBase == null) {
+            call.reject("user, phoneKey, apiBase and trips are required");
+            return;
+        }
+        SharingStore store = SharingStore.get(getContext());
+        store.setAccess(user, apiBase, key);
+        store.setTrips(trips);
+        TripSharing.sync(getContext());
+        sharingState(call);
+    }
+
+    /** The driver signed out, or someone else signed in: stop, and keep nothing. */
+    @PluginMethod
+    public void stopSharing(PluginCall call) {
+        SharingStore.get(getContext()).clear();
+        TripSharing.sync(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void sharingState(PluginCall call) {
+        SharingStore store = SharingStore.get(getContext());
+        JSObject ret = new JSObject();
+        ret.put("refused", store.refused());
+        ret.put("running", TripLocationService.running);
+        ret.put("gpsOn", TripLocationService.gpsOn(getContext()));
+        ret.put("fixAt", store.noted("fixAt"));
+        ret.put("sentAt", store.noted("sentAt"));
+        ret.put("waiting", store.waiting());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openLocationSettings(PluginCall call) {
+        start(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
         call.resolve();
     }
 

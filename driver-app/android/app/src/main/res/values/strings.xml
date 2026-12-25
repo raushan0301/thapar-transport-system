@@ -7,4 +7,9 @@
     <!-- Background trip location notification -->
     <string name="capacitor_background_geolocation_notification_channel_name">Trip location sharing</string>
     <string name="capacitor_background_geolocation_notification_icon">drawable/ic_tracking</string>
+    <string name="sharing_title">TTMS: Sharing trip location</string>
+    <string name="sharing_text">Stops by itself when the trip ends.</string>
+    <string name="sharing_gps_off">GPS is off. Turn on Location on your phone.</string>
+    <string name="sharing_no_permission">Location is not allowed. Tap to open TTMS and turn it on.</string>
+    <string name="sharing_open_app">Tap to open TTMS, so your location can be sent.</string>
 </resources>
