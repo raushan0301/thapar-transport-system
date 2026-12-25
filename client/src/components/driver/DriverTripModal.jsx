@@ -196,7 +196,6 @@ const FinishTrip = ({ trip, onFinished, onCancel }) => {
   const [meter, setMeter] = useState('');
   const [photo, setPhoto] = useState(null);
   const [remarks, setRemarks] = useState('');
-  const [tripType, setTripType] = useState(trip.trip_type || 'official');
   const [busy, setBusy] = useState(false);
   const distance = meter !== '' ? Number(meter) - Number(trip.opening_meter) : null;
 
@@ -206,7 +205,7 @@ const FinishTrip = ({ trip, onFinished, onCancel }) => {
     if (!photo) return toast.error('Upload a photo of the closing meter');
     setBusy(true);
     try {
-      await finishTrip(trip.id, { closingMeter: meter, photo, remarks, tripType });
+      await finishTrip(trip.id, { closingMeter: meter, photo, remarks });
       toast.success('Trip finished. Sent to the requester to confirm.');
       onFinished();
     } catch (err) {
@@ -225,13 +224,6 @@ const FinishTrip = ({ trip, onFinished, onCancel }) => {
         {distance > 0 && <p className="text-sm font-bold text-gray-800 mt-2">Distance: {distance} km</p>}
       </div>
       <PhotoInput label="Photo of the closing meter" file={photo} onChange={setPhoto} />
-      <div>
-        <label className={labelCls}>Trip type</label>
-        <select value={tripType} onChange={(e) => setTripType(e.target.value)} className={inputCls}>
-          <option value="official">Official</option>
-          <option value="private">Private</option>
-        </select>
-      </div>
       <div>
         <label className={labelCls}>Remarks</label>
         <textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} maxLength={1000} className={inputCls} />

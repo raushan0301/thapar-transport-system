@@ -39,6 +39,7 @@ const db = supabaseAdmin;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NEEDS_CAR = ['pending_vehicle', 'approved_awaiting_vehicle'];
 const ON_THE_WAY = ['vehicle_assigned', 'in_progress'];
+const tripType = (value) => (value === 'private' ? 'private' : 'official');
 
 const REQUEST_FIELDS = 'id, request_number, user_id, number_of_persons, share_ok, journey, current_status, purpose, place_of_visit, '
     + 'date_of_visit, time_of_visit, return_date, return_time, return_pickup_address, return_pickup_lat, return_pickup_lng, '
@@ -295,7 +296,8 @@ router.post('/', handle(async (req, res) => {
         // eslint-disable-next-line no-await-in-loop
         await db.from('transport_requests').update({
             current_status: 'vehicle_assigned', vehicle_id: vehicle.id, driver_id: driver.id,
-            driver_name: driver.full_name, driver_contact: driver.phone, updated_at: now,
+            driver_name: driver.full_name, driver_contact: driver.phone,
+            trip_type: tripType(req.body?.trip_types?.[id]), updated_at: now,
         }).eq('id', id).in('current_status', NEEDS_CAR);
     }
     await db.from('approvals').insert(plan.legs.map((l) => ({
@@ -594,7 +596,8 @@ router.post('/:id/add-request', handle(async (req, res) => {
     await db.from('trips').update({ start_time: first.time, updated_at: now }).eq('id', trip.id);
     await db.from('transport_requests').update({
         current_status: 'vehicle_assigned', vehicle_id: trip.vehicle_id, driver_id: trip.driver_id,
-        driver_name: trip.driver?.full_name || null, driver_contact: trip.driver?.phone || null, join_trip_id: null, updated_at: now,
+        driver_name: trip.driver?.full_name || null, driver_contact: trip.driver?.phone || null,
+        trip_type: tripType(req.body?.trip_type), join_trip_id: null, updated_at: now,
     }).eq('id', requestId).in('current_status', NEEDS_CAR);
     await db.from('approvals').insert([{
         request_id: requestId, approver_id: req.user.id, approver_role: 'admin', action: 'vehicle_assigned',

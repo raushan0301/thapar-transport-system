@@ -18,6 +18,7 @@ import TripOtpCard from '../../components/requests/TripOtpCard';
 import TripMapSection from '../../components/maps/TripMapSection';
 import api from '../../services/api';
 import DriverLogCard from '../../components/common/DriverLogCard';
+import { canEditRequest } from '../../utils/constants';
 import { stripDriverLog } from '../../utils/driverLog';
 
 const RequestDetails = () => {
@@ -95,7 +96,7 @@ const RequestDetails = () => {
 
   const handleResubmit = () => {
     // Navigate to edit page for rejected request
-    // The edit page will handle resetting the status to pending_head
+    // The edit page sends it back to the first step for the requester's role
     navigate(`/edit-request/${request.id}?resubmit=true`);
   };
 
@@ -107,12 +108,8 @@ const RequestDetails = () => {
   // Check if current user is the request owner
   const isOwner = request.user_id === user.id;
 
-  // Check if request can be edited (by owner, not yet fully approved)
-  const canEdit = isOwner && (
-    request.current_status === 'pending_head' || 
-    request.current_status === 'pending_registrar' || 
-    request.current_status === 'draft'
-  );
+  // Only the owner, and only until the first approval
+  const canEdit = isOwner && canEditRequest(request, profile?.role);
 
   // Check if request can be resubmitted (only by owner, if rejected)
   const canResubmit = isOwner && request.current_status === 'rejected';
@@ -333,6 +330,12 @@ const RequestDetails = () => {
                     <p className="text-sm text-gray-500 mb-1">Driver Contact</p>
                     <p className="font-medium text-gray-900">{request.driver_contact || 'N/A'}</p>
                   </div>
+                  {request.trip_type && (
+                    <div>
+                      <p className="text-sm text-gray-500 mb-1">Trip Type</p>
+                      <p className="font-medium text-gray-900 capitalize">{request.trip_type}</p>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

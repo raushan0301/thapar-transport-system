@@ -9,11 +9,19 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { ArrowLeft, Save, FileText, MapPin, Calendar, Users, Clock, User, Phone } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { firstStatusFor } from '../../utils/constants';
+import { firstStatusFor, canEditRequest } from '../../utils/constants';
 import TripLocationPicker from '../../components/maps/TripLocationPicker';
 import { pinsToFields, fieldsToPins } from '../../utils/tripPins';
 import JourneyOptions, { emptyJourney, journeyToFields, fieldsToJourney, validateJourney } from '../../components/requests/JourneyOptions';
 import { stripDriverLog } from '../../utils/driverLog';
+
+// Who sees a resubmitted request first, in words
+const FIRST_STEP = {
+    pending_head: 'your department head, then the Registrar, then the Transport Office',
+    pending_registrar: 'the Registrar, then the Transport Office',
+    approved_awaiting_vehicle: 'the Transport Office for a vehicle',
+};
+const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, local
 
 const EditRequest = () => {
     const { id } = useParams();
@@ -41,9 +49,9 @@ const EditRequest = () => {
     const [pinErrors, setPinErrors] = useState({});
 
     useEffect(() => {
-        if (id && user?.id) fetchRequest();
+        if (id && user?.id && profile?.role) fetchRequest();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [id, user]);
+    }, [id, user, profile?.role]);
 
     const fetchRequest = async () => {
         try {
@@ -58,9 +66,8 @@ const EditRequest = () => {
             if (error) throw error;
 
             // Check if request can be edited
-            // Allow editing if: pending_head, draft, OR rejected (in resubmit mode)
-            const canEdit = data.current_status === 'pending_head' ||
-                data.current_status === 'draft' ||
+            // Until the first approval, OR rejected (in resubmit mode)
+            const canEdit = (!isResubmit && canEditRequest(data, profile?.role)) ||
                 (data.current_status === 'rejected' && isResubmit);
 
             if (!canEdit) {
@@ -111,6 +118,11 @@ const EditRequest = () => {
             toast.error('Please fill in all required fields');
             return;
         }
+        // The Transport Office can't give a car for a day that has passed
+        if (isResubmit && formData.date_of_visit < today()) {
+            toast.error('The travel date has passed. Please choose a new date.');
+            return;
+        }
         if (!pins.pickup || !pins.destination) {
             setPinErrors({
                 pickup: pins.pickup ? '' : 'Set the pickup point on the map',
@@ -150,14 +162,13 @@ const EditRequest = () => {
                 updateData.submitted_at = new Date().toISOString(); // Refresh submission date
             }
 
-            const { data, error } = await supabase
-                .from('transport_requests')
-                .update(updateData)
-                .eq('id', id)
-                .select()
-                .single();
+            let change = supabase.from('transport_requests').update(updateData).eq('id', id);
+            // Never pull back a request that moved on while this page was open
+            if (isResubmit) change = change.eq('current_status', 'rejected');
+            const { data, error } = await change.select().maybeSingle();
 
             if (error) throw error;
+            if (!data) throw new Error('This request has changed. Please open it again.');
             
             // Send notifications if resubmitting
             if (isResubmit) {
@@ -188,12 +199,8 @@ const EditRequest = () => {
                 }
             }
 
-            if (error) {
-                throw error;
-            }
-
             if (isResubmit) {
-                toast.success('Request resubmitted successfully! It will now go through the approval process again.');
+                toast.success(`Resubmitted. It now goes to ${FIRST_STEP[updateData.current_status]}.`);
             } else {
                 toast.success('Request updated successfully!');
             }
@@ -285,6 +292,7 @@ const EditRequest = () => {
                                         name="date_of_visit"
                                         value={formData.date_of_visit}
                                         onChange={handleChange}
+                                        min={isResubmit ? today() : undefined}
                                         leftIcon={Calendar}
                                         required
                                     />
@@ -377,8 +385,8 @@ const EditRequest = () => {
                     <div className={`${isResubmit ? 'bg-green-50 border-green-200' : 'bg-blue-50 border-blue-200'} border rounded-xl p-4`} style={{ animation: 'slideUp 0.6s ease-out', animationDelay: '200ms', opacity: 0, animationFillMode: 'forwards' }}>
                         <p className={`text-sm ${isResubmit ? 'text-green-800' : 'text-blue-800'}`}>
                             <strong>Note:</strong> {isResubmit
-                                ? 'This request was previously rejected. You can modify the details and resubmit it. Once resubmitted, it will go through the approval process again starting from your head.'
-                                : 'You can only edit requests that haven\'t been approved yet. Once a request is approved by your head, it cannot be edited.'}
+                                ? `This request was rejected. Change what is needed and resubmit it. It then goes to ${FIRST_STEP[firstStatusFor(profile?.role)]}. The earlier decisions stay in its history.`
+                                : 'A request can be edited until its first approval.'}
                         </p>
                     </div>
                 </div>

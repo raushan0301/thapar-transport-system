@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { X, ArrowUp, ArrowDown, MapPin, Flag, Plus, Trash2, Loader2, AlertTriangle, Check, Route } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Button from '../common/Button';
+import TripTypeSelect from '../requests/TripTypeSelect';
 import { planSharedTrip, createSharedTrip, IST_DATE_TIME, LEG_LABEL } from '../../services/sharedTripsApi';
 
 // "45 min", or "18 h" for long waits
@@ -23,6 +24,7 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
   const [vehicleId, setVehicleId] = useState('');
   const [driverId, setDriverId] = useState('');
   const [adding, setAdding] = useState('');
+  const [tripTypes, setTripTypes] = useState({}); // by request id; official unless changed
 
   const byKey = useMemo(() => Object.fromEntries(open.map((l) => [l.key, l])), [open]);
 
@@ -67,7 +69,11 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
     if (!driverId) return toast.error('Choose a driver');
     setSaving(true);
     try {
-      const res = await createSharedTrip({ legs: keys, order: order || undefined, vehicleId, driverId });
+      const res = await createSharedTrip({
+        legs: keys, order: order || undefined, vehicleId, driverId,
+        tripTypes: Object.fromEntries(keys.map((k) => byKey[k]).filter((l) => l?.leg === 'out')
+          .map((l) => [l.request_id, tripTypes[l.request_id] || 'official'])),
+      });
       toast.success(res.message || 'Trip planned');
       (res.notes || []).forEach((n) => toast(n, { icon: '⚠️' }));
       onCreated();
@@ -110,6 +116,10 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
                     <span className="px-2 py-0.5 rounded-full bg-gray-100 text-xs font-medium">{LEG_LABEL[l?.leg] || ''}</span>
                     <span className="text-gray-800">{l?.requester}</span>
                     <span className="text-gray-500">{l?.persons} person{l?.persons === 1 ? '' : 's'}</span>
+                    {l?.leg === 'out' && (
+                      <TripTypeSelect value={tripTypes[l.request_id] || 'official'} className="px-2 py-1 border border-gray-300 rounded-lg text-xs"
+                        onChange={(type) => setTripTypes((t) => ({ ...t, [l.request_id]: type }))} />
+                    )}
                     {l && !l.share_ok && shared && <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-medium">Did not agree to share</span>}
                     {info && (
                       <span className={`text-xs ${info.within_limit && info.late_minutes <= 30 && !(info.held_minutes > 30) ? 'text-gray-600' : 'text-red-600 font-semibold'}`}>

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap } from 'react-leaflet';
 import { Navigation, LocateFixed, Clock, Route as RouteIcon, Wifi, WifiOff } from 'lucide-react';
-import { TILE_URL, TILE_ATTRIBUTION, DEFAULT_CENTER, pickupIcon, destinationIcon, metresBetween } from './mapBasics';
+import { TILE_URL, TILE_ATTRIBUTION, DEFAULT_CENTER, pickupIcon, destinationIcon, metresBetween, metresDriven } from './mapBasics';
 import AnimatedCar from './AnimatedCar';
 import {
   fetchTripTracking, roadRoute, STATE_INFO, formatEta, formatKm, timeAgo,
@@ -11,6 +11,14 @@ import { connectLive, releaseLive } from '../../services/liveSocket';
 const ROUTE_REFRESH_MS = 60 * 1000;
 const ROUTE_REFRESH_METRES = 300;
 const POLL_MS = 20 * 1000;
+const ROUTE_RETRY_MS = 20 * 1000;
+
+// When the road service gives no answer: roads run about 1.3 times the straight line,
+// driven at about 35 km/h. Always shown with "about".
+const estimateRoute = (from, to) => {
+  const distance = metresBetween(from, to) * 1.3;
+  return { distance_m: distance, duration_s: distance / (35 / 3.6) };
+};
 
 // Fits the map to the trip once, then leaves it to the user (or the follow mode)
 const FitOnce = ({ points }) => {
@@ -40,12 +48,13 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
   const [state, setState] = useState(null);
   const [points, setPoints] = useState([]);
   const [route, setRoute] = useState(null);
+  const [routeFailed, setRouteFailed] = useState(false);
   const [follow, setFollow] = useState(true);
   const [recenter, setRecenter] = useState(0);
   const [live, setLive] = useState(false);
   const [error, setError] = useState(null);
   const [shared, setShared] = useState(null); // set when this request rides on a shared trip
-  const [, tick] = useState(0);
+  const [clockTick, tick] = useState(0);
   const sharedRef = useRef(null);
   const routeFor = useRef({ at: 0, from: null, to: null });
   const lastAt = useRef(null);
@@ -146,19 +155,29 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
     const from = last;
     const start = from || pickup;
     const end = from ? target : destination;
-    if (!start || !end) { setRoute(null); return; }
+    if (!start || !end) { setRoute(null); setRouteFailed(false); return; }
     const r = routeFor.current;
     const fresh = Date.now() - r.at < ROUTE_REFRESH_MS
       && r.from && metresBetween(r.from, start) < ROUTE_REFRESH_METRES
       && r.to && r.to.lat === end.lat && r.to.lng === end.lng;
     if (fresh) return;
     routeFor.current = { at: Date.now(), from: start, to: end };
-    roadRoute(start, end).then((res) => setRoute(res ? { ...res, fromCar: !!from } : null));
-  }, [last?.lat, last?.lng, started, pickup, destination, target]); // eslint-disable-line react-hooks/exhaustive-deps
+    const asked = routeFor.current;
+    roadRoute(start, end).then((res) => {
+      if (routeFor.current !== asked) return; // a newer question is already on its way
+      setRoute(res ? { ...res, fromCar: !!from } : null);
+      setRouteFailed(!res);
+      if (!res) asked.at = Date.now() - ROUTE_REFRESH_MS + ROUTE_RETRY_MS; // ask again soon
+    });
+  }, [last?.lat, last?.lng, started, pickup, destination, target, clockTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const trail = useMemo(() => {
     const from = started && trip?.trip_started_at ? trip.trip_started_at : null;
     return points.filter((p) => !from || p.recorded_at >= from).map((p) => [p.lat, p.lng]);
+  }, [points, started, trip?.trip_started_at]);
+  const drivenMetres = useMemo(() => {
+    const from = started && trip?.trip_started_at ? trip.trip_started_at : null;
+    return metresDriven(points.filter((p) => !from || p.recorded_at >= from));
   }, [points, started, trip?.trip_started_at]);
   const approach = useMemo(() => {
     if (!started || !trip?.trip_started_at) return [];
@@ -179,12 +198,20 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
     ? `Live tracking starts at ${trip.opens_at ? new Date(trip.opens_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'trip time'}`
     : started ? 'Heading to destination' : 'Driver heading to pickup';
   const sharedLine = shared && `${shared.trip_number} · ${shared.vehicle?.vehicle_number || ''} · ${shared.driver?.full_name || ''}${shared.others ? ` · shared with ${shared.others} other${shared.others === 1 ? '' : 's'}` : ''}`;
-  const etaSeconds = shared ? shared.eta?.seconds : (route?.fromCar ? route.duration_s : null);
+  // From the car to its next point: by road, or a rough estimate if the road service is down
+  const toGo = route?.fromCar ? route : (routeFailed && last && target ? estimateRoute(last, target) : null);
+  const about = toGo && toGo !== route ? 'about ' : '';
+  const direct = !shared || !shared.stops_before; // no other stop comes first
+  const etaSeconds = shared?.eta?.seconds ?? (direct ? toGo?.duration_s : null);
+  const etaAbout = shared?.eta ? (shared.eta.estimated ? 'about ' : '') : about;
 
   // Until the car sends its location, the tiles show the planned trip instead of blanks
   const planned = !last && !shared && route ? route : null;
   // Requests made before pins were required have nothing to measure or draw
   const noPins = !pickup && !destination;
+  // The car is moving but there is no point to measure to: show what has been driven instead
+  const nowhereToMeasure = !!last && !target && !shared;
+  const secondsOnTrip = trip.trip_started_at ? Math.max(0, (Date.now() - new Date(trip.trip_started_at)) / 1000) : null;
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
@@ -235,10 +262,22 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
         )}
       </div>
 
-      <div className="grid grid-cols-3 divide-x divide-gray-100 text-center">
+      <div className={`grid divide-x divide-gray-100 text-center ${nowhereToMeasure && !started ? 'grid-cols-1' : 'grid-cols-3'}`}>
+        {nowhereToMeasure ? started && (
+          <>
+            <div className="p-3">
+              <p className="text-[10px] font-bold text-gray-400 uppercase">Time on trip</p>
+              <p className="text-lg font-black text-gray-900">{formatEta(secondsOnTrip)}</p>
+            </div>
+            <div className="p-3">
+              <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center justify-center gap-1"><RouteIcon className="w-3 h-3" /> Driven so far</p>
+              <p className="text-lg font-black text-gray-900">{formatKm(drivenMetres)}</p>
+            </div>
+          </>
+        ) : (<>
         <div className="p-3">
           <p className="text-[10px] font-bold text-gray-400 uppercase">{planned ? 'Trip time by road' : started ? 'ETA to destination' : 'ETA to pickup'}</p>
-          <p className="text-lg font-black text-gray-900">{planned ? formatEta(planned.duration_s) : etaSeconds != null ? formatEta(etaSeconds) : '—'}</p>
+          <p className="text-lg font-black text-gray-900">{planned ? formatEta(planned.duration_s) : etaSeconds != null ? `${etaAbout}${formatEta(etaSeconds)}` : '—'}</p>
         </div>
         <div className="p-3">
           {shared && shared.stops_before > 0 ? (
@@ -249,17 +288,18 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
           ) : (
             <>
               <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center justify-center gap-1"><RouteIcon className="w-3 h-3" /> {planned ? 'Trip distance' : 'Distance left'}</p>
-              <p className="text-lg font-black text-gray-900">{planned || route?.fromCar ? formatKm(route.distance_m) : '—'}</p>
+              <p className="text-lg font-black text-gray-900">{planned ? formatKm(planned.distance_m) : toGo ? `${about}${formatKm(toGo.distance_m)}` : '—'}</p>
             </>
           )}
         </div>
+        </>)}
         <div className="p-3">
           <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center justify-center gap-1"><Clock className="w-3 h-3" /> Last update</p>
           <p className={`text-lg font-black ${state === 'signal_lost' ? 'text-red-600' : 'text-gray-900'}`}>{last ? timeAgo(last.recorded_at) : 'No GPS yet'}</p>
         </div>
       </div>
-      {noPins && (
-        <p className="px-4 pb-4 text-xs text-gray-500">This request has no pickup or destination point, so no arrival time can be shown.</p>
+      {nowhereToMeasure && (
+        <p className="px-4 pb-4 text-xs text-gray-500">This is an older request without a {started ? 'destination' : 'pickup'} point on the map, so an arrival time can't be worked out. New requests always have both points.</p>
       )}
       </>)}
     </div>

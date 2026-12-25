@@ -251,12 +251,12 @@ router.delete('/trip-expense/:id', async (req, res) => {
 });
 
 /**
- * POST /api/v1/driver/complete-trip  multipart: request_id, closing_meter, photo, remarks, trip_type
+ * POST /api/v1/driver/complete-trip  multipart: request_id, closing_meter, photo, remarks
  * Ends a started trip; the requester then confirms it.
  */
 router.post('/complete-trip', upload.single('photo'), async (req, res) => {
     try {
-        const { request_id, remarks, trip_type } = req.body;
+        const { request_id, remarks } = req.body;
         const trip = await loadMyTrip(req, res, request_id, ['in_progress']);
         if (!trip) return;
 
@@ -278,7 +278,7 @@ router.post('/complete-trip', upload.single('photo'), async (req, res) => {
                 closing_meter: Math.round(closing),
                 closing_meter_photo: photo.url,
                 total_distance: Math.round(closing - Number(trip.opening_meter)),
-                trip_type: ['official', 'private'].includes(trip_type) ? trip_type : trip.trip_type,
+                trip_type: trip.trip_type || 'official', // chosen by the Admin with the vehicle
                 fuel_consumed: fuel.length ? Math.round(sum(fuel, 'litres') * 100) / 100 : null,
                 tolls_parking: charges.length ? Math.round(sum(charges, 'amount') * 100) / 100 : null,
                 driver_remarks: String(remarks || '').trim().slice(0, 1000) || null,

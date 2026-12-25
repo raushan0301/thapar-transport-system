@@ -58,3 +58,24 @@ export const metresBetween = (a, b) => {
     + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 };
+
+// Smaller moves are GPS drift; faster ones are glitches (same limits as the server)
+const MIN_STEP_M = 10;
+const MAX_SPEED_MS = 50;
+
+/** Metres driven along GPS points, by the same rules as the server's trip summary. */
+export const metresDriven = (points) => {
+  let metres = 0;
+  let prev = null;
+  points.forEach((p) => {
+    if (p.accuracy != null && p.accuracy > 50) return;
+    if (prev) {
+      const d = metresBetween(prev, p);
+      const secs = (new Date(p.recorded_at) - new Date(prev.recorded_at)) / 1000;
+      if (secs <= 0 || d / secs > MAX_SPEED_MS || d < MIN_STEP_M) return;
+      metres += d;
+    }
+    prev = p;
+  });
+  return metres;
+};

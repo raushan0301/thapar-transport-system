@@ -62,6 +62,7 @@ export const NOTIFICATION_TYPES = {
 // File Upload
 export const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 export const ALLOWED_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'];
+
 // Where a submitted (or resubmitted) request goes first.
 // Staff go to their Head; Heads and Admins go to the Registrar;
 // the Registrar's own requests go straight to vehicle assignment.
@@ -69,4 +70,11 @@ export const firstStatusFor = (role) => {
   if (role === ROLES.REGISTRAR) return REQUEST_STATUS.APPROVED_AWAITING_VEHICLE;
   if (role === ROLES.HEAD || role === ROLES.ADMIN) return REQUEST_STATUS.PENDING_REGISTRAR;
   return REQUEST_STATUS.PENDING_HEAD;
+};
+
+// The owner may change a request until the first person has approved it.
+export const canEditRequest = (request, role) => {
+  const status = request?.current_status;
+  if (['draft', REQUEST_STATUS.PENDING_HEAD].includes(status)) return true;
+  return status === REQUEST_STATUS.PENDING_REGISTRAR && firstStatusFor(role) === status;
 };

@@ -42,9 +42,9 @@ export const addTripExpense = (requestId, expense) =>
 
 export const removeTripExpense = (expenseId) => send('DELETE', `/driver/trip-expense/${expenseId}`);
 
-export const finishTrip = (requestId, { closingMeter, photo, remarks, tripType }) =>
+export const finishTrip = (requestId, { closingMeter, photo, remarks }) =>
   send('POST', '/driver/complete-trip', {
-    request_id: requestId, closing_meter: closingMeter, photo, remarks, trip_type: tripType,
+    request_id: requestId, closing_meter: closingMeter, photo, remarks,
   }).then((d) => { tripChanged(); return d; });
 
 // Through our server, which lets everyone involved in the trip see them (driver included)

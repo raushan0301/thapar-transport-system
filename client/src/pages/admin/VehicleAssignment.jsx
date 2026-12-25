@@ -12,6 +12,7 @@ import { Truck, Search, X, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import SharedTripsPanel from '../../components/trips/SharedTripsPanel';
+import TripTypeSelect from '../../components/requests/TripTypeSelect';
 import TripPlanModal from '../../components/trips/TripPlanModal';
 import { fetchOpenJourneys } from '../../services/sharedTripsApi';
 
@@ -27,6 +28,7 @@ const VehicleAssignment = () => {
   const [selectedVehicle, setSelectedVehicle] = useState('');
   const [drivers, setDrivers] = useState([]);
   const [selectedDriver, setSelectedDriver] = useState('');
+  const [tripType, setTripType] = useState('official');
   const [assigning, setAssigning] = useState(false);
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -167,6 +169,7 @@ const VehicleAssignment = () => {
     setSelectedRequest(request);
     setSelectedVehicle('');
     setSelectedDriver('');
+    setTripType(request.trip_type || 'official');
     setShowModal(true);
   };
 
@@ -212,6 +215,7 @@ const VehicleAssignment = () => {
         driver_id: finalDriverId,
         driver_name: finalDriverName,
         driver_contact: finalDriverPhone,
+        trip_type: tripType,
         current_status: 'vehicle_assigned',
         updated_at: new Date().toISOString(),
       };
@@ -494,6 +498,14 @@ const VehicleAssignment = () => {
                     No drivers with an app account are free right now. A driver shows here once they have a driver account in User Management and are linked to their driver record.
                   </p>
                 )}
+              </div>
+
+              {/* Trip type */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Trip Type <span className="text-red-500">*</span>
+                </label>
+                <TripTypeSelect value={tripType} onChange={setTripType} />
               </div>
             </div>
 
