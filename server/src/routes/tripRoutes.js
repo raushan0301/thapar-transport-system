@@ -20,8 +20,8 @@
  *
  * Everyone on the trip:
  *   GET    /trips/:id                    the trip (a passenger sees only their own stops)
- *   POST   /trips/return-status          requester: "Ready" or "Running late" for a return
- *   GET    /trips/return-status/:requestId    what the requester has told the driver so far
+ *   POST   /trips/pickup-status          requester: "Ready" or "Running late" for their next pickup
+ *   GET    /trips/pickup-status/:requestId    what the requester has told the driver so far
  */
 const express = require('express');
 const router = express.Router();
@@ -898,97 +898,129 @@ router.post('/:id/finish', upload.single('photo'), handle(async (req, res) => {
 
 // ─── Requester ──────────────────────────────────────────────────────────────
 
-const REPEAT_MIN = 10; // the same return message is not sent again within this time
-const RETURN_TAP = 'return_status';
+const REPEAT_MIN = 10; // the same message is not sent to the driver again within this time
+const TAP = { out: 'pickup_status', return: 'return_status' }; // audit action of each pickup's taps
+
+// The requester's journeys, and the pickup they are waiting for: the first one until they
+// are picked up, then the return. A one-way request may have its car without a trip.
+const nextPickup = async (request) => {
+    const { data, error } = await db.from('trip_legs').select('leg, status, trip_id, trip:trips(id, trip_number, status, driver:drivers(user_id))')
+        .eq('request_id', request.id).neq('status', 'cancelled');
+    if (error) throw error;
+    const of = (leg) => (data || []).find((l) => l.leg === leg);
+    const waiting = (l) => l?.status === 'planned' && ['planned', 'in_progress'].includes(l.trip?.status);
+    const out = of('out');
+    const ret = of('return');
+    const single = !out && request.current_status === 'vehicle_assigned';
+    return {
+        next: waiting(out) || single ? 'out' : waiting(ret) ? 'return' : null,
+        out, ret,
+        trips: { out: out?.trip_id || null, return: ret?.trip_id || null },
+    };
+};
 
 // Keeps each tap of Ready or Running late, for the requester's history. Saved against the
 // request only: a user id here would stop the Admin from deleting that user.
-const saveReturnTap = (requestId, tripId, status, minutes) => db.from('audit_logs').insert([{
-    action: RETURN_TAP, entity_type: 'transport_request', entity_id: requestId,
+const saveTap = (requestId, leg, tripId, status, minutes) => db.from('audit_logs').insert([{
+    action: TAP[leg], entity_type: 'transport_request', entity_id: requestId,
     metadata: { status, minutes: status === 'late' ? minutes : null, trip_id: tripId },
 }]);
 
-// What the driver of this return has been told, newest first. The same message tapped
-// again in a row is one line with a count.
-const returnHistory = async (requestId, tripId) => {
-    const { data, error } = await db.from('audit_logs').select('metadata, created_at')
-        .eq('action', RETURN_TAP).eq('entity_id', requestId)
+// What the driver of each pickup has been told, newest first. The same message tapped
+// again in a row is one line with a count. A journey moved to another car starts afresh.
+const tapHistory = async (requestId, tripOf) => {
+    const { data, error } = await db.from('audit_logs').select('action, metadata, created_at')
+        .in('action', Object.values(TAP)).eq('entity_id', requestId)
         .order('created_at', { ascending: false }).limit(100);
     if (error) throw error;
     const lines = [];
-    (data || []).filter((t) => t.metadata?.trip_id === tripId).forEach(({ metadata: m, created_at: at }) => {
+    (data || []).forEach(({ action, metadata: m, created_at: at }) => {
+        const leg = action === TAP.out ? 'out' : 'return';
+        if (!m || (m.trip_id || null) !== tripOf[leg]) return;
         const newer = lines[lines.length - 1];
-        if (newer && newer.status === m.status && newer.minutes === m.minutes) newer.count += 1;
-        else lines.push({ status: m.status, minutes: m.minutes, count: 1, at });
+        if (newer && newer.leg === leg && newer.status === m.status && newer.minutes === m.minutes) newer.count += 1;
+        else lines.push({ leg, status: m.status, minutes: m.minutes, count: 1, at });
     });
     return lines;
 };
 
-router.get('/return-status/:requestId', handle(async (req, res) => {
+// return-status is the older address, still used by pages opened before an update
+router.get(['/pickup-status/:requestId', '/return-status/:requestId'], handle(async (req, res) => {
     const { requestId } = req.params;
     if (!UUID.test(requestId)) return fail(res, 404, 'Request not found');
-    const [{ data: request }, { data: leg }] = await Promise.all([
-        db.from('transport_requests').select('user_id').eq('id', requestId).maybeSingle(),
-        db.from('trip_legs').select('trip_id').eq('request_id', requestId).eq('leg', 'return').neq('status', 'cancelled').maybeSingle(),
-    ]);
+    const { data: request } = await db.from('transport_requests').select('id, user_id, current_status').eq('id', requestId).maybeSingle();
     if (!request || request.user_id !== req.user.id) return fail(res, 404, 'Request not found');
-    res.json({ success: true, history: leg ? await returnHistory(requestId, leg.trip_id) : [] });
+    const { trips: tripOf } = await nextPickup(request);
+    res.json({ success: true, history: await tapHistory(requestId, tripOf) });
 }));
 
-router.post('/return-status', handle(async (req, res) => {
-    const { request_id: requestId, status } = req.body || {};
+router.post(['/pickup-status', '/return-status'], handle(async (req, res) => {
+    const { request_id: requestId, status, leg = 'return' } = req.body || {};
     const minutes = Math.round(Number(req.body?.minutes) || 0);
     if (!UUID.test(String(requestId || ''))) return fail(res, 400, 'request_id required');
     if (!['ready', 'late'].includes(status)) return fail(res, 400, 'Say ready or running late');
+    if (!['out', 'return'].includes(leg)) return fail(res, 400, 'Say which pickup');
     if (status === 'late' && (minutes < 5 || minutes > 600)) return fail(res, 400, 'Say how many minutes late (5 to 600)');
 
-    const { data: request } = await db.from('transport_requests').select('id, request_number, user_id, journey, return_time').eq('id', requestId).maybeSingle();
+    const { data: request } = await db.from('transport_requests').select('id, request_number, user_id, driver_id, current_status').eq('id', requestId).maybeSingle();
     if (!request || request.user_id !== req.user.id) return fail(res, 404, 'Request not found');
-    const { data: leg } = await db.from('trip_legs').select('id, trip_id, status, trip:trips(id, trip_number, status, driver:drivers(user_id, full_name))')
-        .eq('request_id', requestId).eq('leg', 'return').eq('status', 'planned').maybeSingle();
-    if (!leg || !['planned', 'in_progress'].includes(leg.trip?.status)) return fail(res, 409, 'Your return has no car arranged yet');
+    const { next, out, ret, trips: tripOf } = await nextPickup(request);
+    // A page left open can still show a pickup that is over: never pass it on as the other one
+    if (next !== leg) {
+        if (leg === 'return' && next === 'out') return fail(res, 409, 'Your first pickup comes before the return. Refresh this page');
+        const over = leg === 'return' ? !!ret : !!out || !NEEDS_CAR.includes(request.current_status);
+        return fail(res, 409, over ? 'This pickup is already over. Refresh this page' : `Your ${leg === 'out' ? 'pickup' : 'return'} has no car arranged yet`);
+    }
 
-    // Tapped early, or the drop was not marked: the driver must not take it for the outward pickup
-    const { data: out } = await db.from('trip_legs').select('status').eq('request_id', requestId).eq('leg', 'out').neq('status', 'cancelled').maybeSingle();
-    const early = ['planned', 'aboard'].includes(out?.status);
+    const trip = (leg === 'out' ? out : ret)?.trip || null;
+    let driverUser = trip?.driver?.user_id;
+    if (!trip && request.driver_id) {
+        const { data: driver } = await db.from('drivers').select('user_id').eq('id', request.driver_id).maybeSingle();
+        driverUser = driver?.user_id;
+    }
+    if (!driverUser) return fail(res, 409, 'This driver does not use the app. Please call them');
+
+    const where = leg === 'out' ? 'pickup' : 'return pickup';
+    // Tapped early, or the drop was not marked: the driver must not come for the return yet
+    const early = leg === 'return' && out?.status === 'aboard';
     const text = status === 'ready'
-        ? `${request.request_number} is ready for the return pickup.${early ? ' Their outward journey is not marked as finished yet.' : ''}`
-        : `${request.request_number} will be about ${minutes} minutes late for the return pickup.`;
+        ? `${request.request_number} is ready for the ${where}.${early ? ' Their outward journey is not marked as finished yet.' : ''}`
+        : `${request.request_number} will be about ${minutes} minutes late for the ${where}.`;
     // Saved before anything is sent; a problem here must not stop the driver being told
     let history;
     try {
-        const { error } = await saveReturnTap(requestId, leg.trip_id, status, minutes);
+        const { error } = await saveTap(requestId, leg, tripOf[leg], status, minutes);
         if (error) throw error;
-        history = await returnHistory(requestId, leg.trip_id);
+        history = await tapHistory(requestId, tripOf);
     } catch (err) {
-        logger.error('Saving a return message failed:', err.message || err);
+        logger.error('Saving a pickup message failed:', err.message || err);
     }
 
-    const rows = [];
-    const driverUser = leg.trip.driver?.user_id;
-    if (driverUser) {
-        const message = `${leg.trip.trip_number}: ${text}`;
-        // Tapped again with nothing new to say: the driver has this message already
-        const { data: last } = await db.from('notifications').select('message')
-            .eq('user_id', driverUser).in('title', ['Passenger Ready', 'Passenger Running Late'])
-            .like('message', `${leg.trip.trip_number}: ${request.request_number} %`)
-            .gte('created_at', new Date(Date.now() - REPEAT_MIN * 60000).toISOString())
-            .order('created_at', { ascending: false }).limit(1).maybeSingle();
-        if (last?.message === message) {
-            return res.json({ success: true, message: 'The driver has already been told', admin_alerted: false, history });
-        }
-        rows.push({ user_id: driverUser, title: status === 'ready' ? 'Passenger Ready' : 'Passenger Running Late', message, type: 'info' });
+    const prefix = trip ? `${trip.trip_number}: ` : '';
+    const message = `${prefix}${text}`;
+    // Tapped again with nothing new to say: the driver has this message already
+    const { data: last } = await db.from('notifications').select('message')
+        .eq('user_id', driverUser).in('title', ['Passenger Ready', 'Passenger Running Late'])
+        .like('message', `${prefix}${request.request_number} %`)
+        .gte('created_at', new Date(Date.now() - REPEAT_MIN * 60000).toISOString())
+        .order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (last?.message === message) {
+        return res.json({ success: true, message: 'The driver has already been told', admin_alerted: false, history });
     }
+    const rows = [{ user_id: driverUser, title: status === 'ready' ? 'Passenger Ready' : 'Passenger Running Late', message, type: 'info' }];
 
     // Late on a shared car: the office may want to split it
-    const { count: others } = await db.from('trip_legs').select('id', { count: 'exact', head: true })
-        .eq('trip_id', leg.trip_id).neq('request_id', requestId).in('status', ['planned', 'aboard']);
-    const alertAdmin = status === 'late' && minutes > planner.RULES.TIME_WINDOW_MIN && others > 0;
-    if (alertAdmin) {
-        (await adminIds()).forEach((id) => rows.push({
-            user_id: id, title: 'Shared Return Running Late', type: 'info', related_request_id: requestId,
-            message: `${text} ${others} other passenger journey${others === 1 ? '' : 's'} on ${leg.trip.trip_number} may be held up. Open Vehicle Assignment to take them off and arrange separately if needed.`,
-        }));
+    let alertAdmin = false;
+    if (trip && status === 'late' && minutes > planner.RULES.TIME_WINDOW_MIN) {
+        const { count: others } = await db.from('trip_legs').select('id', { count: 'exact', head: true })
+            .eq('trip_id', trip.id).neq('request_id', requestId).in('status', ['planned', 'aboard']);
+        alertAdmin = others > 0;
+        if (alertAdmin) {
+            (await adminIds()).forEach((id) => rows.push({
+                user_id: id, title: leg === 'out' ? 'Shared Trip Running Late' : 'Shared Return Running Late', type: 'info', related_request_id: requestId,
+                message: `${text} ${others} other passenger journey${others === 1 ? '' : 's'} on ${trip.trip_number} may be held up. Open Vehicle Assignment to take them off and arrange separately if needed.`,
+            }));
+        }
     }
     await notify(rows);
     res.json({ success: true, message: status === 'ready' ? 'The driver has been told you are ready' : `The driver has been told you will be ${minutes} min late`, admin_alerted: alertAdmin, history });

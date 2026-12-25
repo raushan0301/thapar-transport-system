@@ -4,13 +4,14 @@ import toast from 'react-hot-toast';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
 import { onTripChanged } from '../../utils/tripEvents';
-import { sendReturnStatus, fetchReturnHistory, fetchSharedTrip, fetchJoinWish, IST_DATE_TIME, LEG_LABEL, LEG_STATUS, TRIP_STATUS } from '../../services/sharedTripsApi';
+import { sendPickupStatus, fetchPickupHistory, fetchSharedTrip, fetchJoinWish, IST_DATE_TIME, LEG_LABEL, LEG_STATUS, TRIP_STATUS } from '../../services/sharedTripsApi';
 
 /**
  * On a request page: the journey (one way or return, sharing), and once the Transport
  * Office has planned it, each journey's trip with this passenger's own pickup and drop.
- * Before a return pickup the requester can say "Ready" or "Running late" at any time, since
- * trips often run off the plan. Everything they told the driver is listed under it.
+ * Until they are picked up, for the first journey and then the return, the requester can say
+ * "Ready" or "Running late" at any time, since trips often run off the plan. Everything they
+ * told the driver is listed under it.
  * After a trip, a short note on how the km were shared (no other names).
  * If the requester asked to join a car already going, where that stands.
  */
@@ -43,7 +44,7 @@ const JourneyCard = ({ request, userId }) => {
   const [late, setLate] = useState('');
   const [busy, setBusy] = useState(null);
   const [wish, setWish] = useState(null);
-  const [told, setTold] = useState([]); // what the driver has been told about the return
+  const [told, setTold] = useState([]); // what the driver has been told about the pickups
 
   const mine = request.user_id === userId;
 
@@ -58,30 +59,38 @@ const JourneyCard = ({ request, userId }) => {
     } else {
       setWish(null);
     }
-    if (mine && (data || []).some((l) => l.leg === 'return')) fetchReturnHistory(request.id).then(setTold).catch(() => {});
+    if (mine && ((data || []).length || request.vehicle_id)) fetchPickupHistory(request.id).then(setTold).catch(() => {});
     // How many others were in the car on each finished run
     const done = [...new Set((data || []).filter((l) => l.trip?.status === 'completed').map((l) => l.trip_id))];
     const counts = await Promise.all(done.map((id) => fetchSharedTrip(id).then((t) => [id, t.shared_with]).catch(() => [id, null])));
     setSharedWith(Object.fromEntries(counts));
-  }, [request.id, request.join_trip_id, request.current_status, mine]);
+  }, [request.id, request.join_trip_id, request.current_status, request.vehicle_id, mine]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => onTripChanged(load), [load]); // picked up or dropped, from the live map below
 
   const isReturn = request.journey === 'return';
-  if (!isReturn && request.share_ok !== false && !legs.length && !wish) return null;
+  // The pickup this passenger is waiting for: the first one until they are picked up, then the
+  // return. A one-way request may have its car without a planned trip.
+  const outward = legs.find((l) => l.leg === 'out');
+  const waiting = (l) => l?.status === 'planned' && ['planned', 'in_progress'].includes(l.trip?.status);
+  const nextPickup = waiting(outward) || (!outward && request.current_status === 'vehicle_assigned') ? 'out'
+    : waiting(legs.find((l) => l.leg === 'return')) ? 'return' : null;
 
-  const returnLeg = legs.find((l) => l.leg === 'return' && l.status === 'planned' && ['planned', 'in_progress'].includes(l.trip?.status));
+  if (!isReturn && request.share_ok !== false && !legs.length && !wish && !(mine && (nextPickup || told.length))) return null;
 
   const tell = async (status) => {
     const minutes = status === 'late' ? Number(late) : undefined;
     if (status === 'late' && !(minutes >= 5)) return toast.error('Say how many minutes late (5 or more)');
     setBusy(status);
     try {
-      const res = await sendReturnStatus(request.id, status, minutes);
+      const res = await sendPickupStatus(request.id, nextPickup, status, minutes);
       toast.success(res.message);
       if (res.history) setTold(res.history);
       setLate('');
-    } catch (err) { toast.error(err.message); } finally { setBusy(null); }
+    } catch (err) {
+      toast.error(err.message);
+      load(); // the pickup may just have happened
+    } finally { setBusy(null); }
   };
 
   return (
@@ -154,9 +163,9 @@ const JourneyCard = ({ request, userId }) => {
         <p className="text-sm text-gray-600">The Transport Office will arrange your return and tell you the pickup time.</p>
       )}
 
-      {mine && returnLeg && (
+      {mine && nextPickup && (
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3">
-          <span className="text-sm font-semibold text-gray-800 mr-1">Return pickup:</span>
+          <span className="text-sm font-semibold text-gray-800 mr-1">{nextPickup === 'out' ? 'Pickup:' : 'Return pickup:'}</span>
           <button onClick={() => tell('ready')} disabled={!!busy}
             className="px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-bold flex items-center gap-1.5">
             {busy === 'ready' ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}I'm ready
@@ -177,7 +186,7 @@ const JourneyCard = ({ request, userId }) => {
               <li key={t.at} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 {t.status === 'ready' ? <CheckCircle2 className="w-4 h-4 text-green-600" /> : <Timer className="w-4 h-4 text-amber-600" />}
                 <span className="font-medium text-gray-900">{t.status === 'ready' ? "I'm ready" : `Running late by ${t.minutes} minutes`}</span>
-                <span className="text-gray-500">{IST_DATE_TIME(t.at)}</span>
+                <span className="text-gray-500">{isReturn && `${t.leg === 'out' ? 'pickup' : 'return pickup'} · `}{IST_DATE_TIME(t.at)}</span>
                 {t.count > 1 && <span className="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 text-xs font-medium">Tapped {t.count} times</span>}
               </li>
             ))}

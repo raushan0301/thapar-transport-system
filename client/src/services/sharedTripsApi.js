@@ -39,10 +39,10 @@ export const fetchJoinableCars = ({ date, time, pickup, destination, persons }) 
 };
 // The planned car this request asked to join, if any
 export const fetchJoinWish = (requestId) => send('GET', `/trips/join-wish/${requestId}`).then((d) => d.wish || null);
-export const sendReturnStatus = (requestId, status, minutes) =>
-  send('POST', '/trips/return-status', { request_id: requestId, status, minutes });
-// What the requester has told the return's driver, newest first: [{ status, minutes, count, at }]
-export const fetchReturnHistory = (requestId) => send('GET', `/trips/return-status/${requestId}`).then((d) => d.history || []);
+export const sendPickupStatus = (requestId, leg, status, minutes) =>
+  send('POST', '/trips/pickup-status', { request_id: requestId, leg, status, minutes });
+// What the requester has told the driver, newest first: [{ leg, status, minutes, count, at }]
+export const fetchPickupHistory = (requestId) => send('GET', `/trips/pickup-status/${requestId}`).then((d) => d.history || []);
 
 // ── Display helpers ────────────────────────────────────────────────────────
 export const IST_TIME = (iso) => (iso
