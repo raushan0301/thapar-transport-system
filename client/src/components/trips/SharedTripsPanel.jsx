@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Users, ArrowLeftRight, Route, MapPin, Flag, Trash2, XCircle, Clock, Leaf, CarFront } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Button from '../common/Button';
-import TripTypeSelect from '../requests/TripTypeSelect';
+import TripTypeChoice from '../requests/TripTypeChoice';
 import {
   removeTripLeg, cancelSharedTrip, addRequestToTrip, IST_DATE_TIME, IST_TIME, LEG_LABEL, TRIP_STATUS, LEG_STATUS,
 } from '../../services/sharedTripsApi';
@@ -75,8 +75,8 @@ const SharedTripsPanel = ({ data, onPlan, onChanged }) => {
                 <span className="text-gray-600 flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{IST_DATE_TIME(l.at)}</span>
                 <span className="text-gray-500 truncate max-w-xs">→ {l.to?.address?.split(',')[0]}</span>
                 <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">wants to join {l.join.trip_number}</span>
-                <div className="ml-auto flex items-center gap-2">
-                  <TripTypeSelect value={joinTypes[l.request_id] || 'official'} className="px-2 py-1.5 border border-gray-300 rounded-lg text-sm"
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                  <TripTypeChoice small value={joinTypes[l.request_id] || 'official'} label={`Trip type for ${l.request_number}`}
                     onChange={(type) => setJoinTypes((t) => ({ ...t, [l.request_id]: type }))} />
                   <Button variant="primary" size="sm" loading={busy === l.key} disabled={!!busy} onClick={() => addToTrip(l)}>{busy === l.key ? 'Adding… re-planning the stops' : `Add to ${l.join.trip_number}`}</Button>
                 </div>

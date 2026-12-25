@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { X, ArrowUp, ArrowDown, MapPin, Flag, Plus, Trash2, Loader2, AlertTriangle, Check, Route } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Button from '../common/Button';
-import TripTypeSelect from '../requests/TripTypeSelect';
+import SelectBox from '../common/SelectBox';
+import TripTypeChoice from '../requests/TripTypeChoice';
 import DriverSelect from './DriverSelect';
 import { planSharedTrip, createSharedTrip, IST_DATE_TIME, LEG_LABEL } from '../../services/sharedTripsApi';
 
@@ -72,8 +73,7 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
     try {
       const res = await createSharedTrip({
         legs: keys, order: order || undefined, vehicleId, driverId,
-        tripTypes: Object.fromEntries(keys.map((k) => byKey[k]).filter((l) => l?.leg === 'out')
-          .map((l) => [l.request_id, tripTypes[l.request_id] || 'official'])),
+        tripTypes: Object.fromEntries(outwards.map((l) => [l.request_id, tripTypes[l.request_id] || 'official'])),
       });
       toast.success(res.message || 'Trip planned');
       (res.notes || []).forEach((n) => toast(n, { icon: '⚠️' }));
@@ -91,6 +91,7 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
   const seats = vehicles.find((v) => v.id === vehicleId);
   const legInfo = Object.fromEntries((plan?.legs || []).map((l) => [l.key, l]));
   const shared = keys.length > 1;
+  const outwards = keys.map((k) => byKey[k]).filter((l) => l?.leg === 'out');
   // The driver's licence has to last until the final stop
   const lastStop = plan?.stops?.[plan.stops.length - 1]?.planned_at;
   const lastDay = lastStop && new Date(lastStop).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -120,10 +121,6 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
                     <span className="px-2 py-0.5 rounded-full bg-gray-100 text-xs font-medium">{LEG_LABEL[l?.leg] || ''}</span>
                     <span className="text-gray-800">{l?.requester}</span>
                     <span className="text-gray-500">{l?.persons} person{l?.persons === 1 ? '' : 's'}</span>
-                    {l?.leg === 'out' && (
-                      <TripTypeSelect value={tripTypes[l.request_id] || 'official'} className="px-2 py-1 border border-gray-300 rounded-lg text-xs"
-                        onChange={(type) => setTripTypes((t) => ({ ...t, [l.request_id]: type }))} />
-                    )}
                     {l && !l.share_ok && shared && <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-medium">Did not agree to share</span>}
                     {info && (
                       <span className={`text-xs ${info.within_limit && info.late_minutes <= 30 && !(info.held_minutes > 30) ? 'text-gray-600' : 'text-red-600 font-semibold'}`}>
@@ -196,11 +193,28 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
             </ol>
           </div>
 
+          {/* Trip type, for each request whose outward journey is on this trip */}
+          {outwards.length > 0 && (
+            <div className="rounded-lg border-2 border-blue-200 bg-blue-50 p-4">
+              <h3 className="font-semibold text-gray-900">Trip type <span className="text-red-500">*</span></h3>
+              <p className="text-sm text-gray-600 mt-0.5 mb-3">Official is chosen unless you change it.</p>
+              <div className="space-y-3">
+                {outwards.map((l) => (
+                  <div key={l.key} className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-2 items-center">
+                    <p className="text-sm text-gray-800"><span className="font-semibold text-blue-700">{l.request_number}</span> · {l.requester}</p>
+                    <TripTypeChoice value={tripTypes[l.request_id] || 'official'} label={`Trip type for ${l.request_number}`}
+                      onChange={(type) => setTripTypes((t) => ({ ...t, [l.request_id]: type }))} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Vehicle and driver */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Vehicle <span className="text-red-500">*</span></label>
-              <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+              <label className="block text-base font-semibold text-gray-900 mb-1.5">Vehicle <span className="text-red-500">*</span></label>
+              <SelectBox aria-label="Vehicle" value={vehicleId} onChange={(e) => setVehicleId(e.target.value)}>
                 <option value="">-- Select a vehicle --</option>
                 {vehicles.map((v) => (
                   <option key={v.id} value={v.id} disabled={plan && (v.capacity - 1) < plan.peak_seats}>
@@ -208,13 +222,13 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
                     {plan && (v.capacity - 1) < plan.peak_seats ? ' (too small)' : ''}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
               {plan && <p className="text-xs text-gray-500 mt-1">Needs {plan.peak_seats} seat{plan.peak_seats === 1 ? '' : 's'} at most{seats ? `; this vehicle has ${seats.capacity - 1}` : ''}.</p>}
               {seatsNote && <p className="text-xs text-red-600 mt-1">{seatsNote}</p>}
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Driver <span className="text-red-500">*</span></label>
-              <DriverSelect drivers={drivers} value={driverId} onChange={setDriverId} tripDate={lastDay} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+              <label className="block text-base font-semibold text-gray-900 mb-1.5">Driver <span className="text-red-500">*</span></label>
+              <DriverSelect drivers={drivers} value={driverId} onChange={setDriverId} tripDate={lastDay} />
               {!drivers.length && <p className="text-xs text-red-600 mt-1">No available driver with an app account.</p>}
             </div>
           </div>

@@ -12,7 +12,8 @@ import { Truck, Search, X, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import SharedTripsPanel from '../../components/trips/SharedTripsPanel';
-import TripTypeSelect from '../../components/requests/TripTypeSelect';
+import SelectBox from '../../components/common/SelectBox';
+import TripTypeChoice from '../../components/requests/TripTypeChoice';
 import DriverSelect from '../../components/trips/DriverSelect';
 import TripPlanModal from '../../components/trips/TripPlanModal';
 import ReturnChoiceModal from '../../components/trips/ReturnChoiceModal';
@@ -479,10 +480,10 @@ const VehicleAssignment = () => {
                 {vehicles.length === 0 ? (
                   <p className="text-red-500 text-sm">No available vehicles</p>
                 ) : (
-                  <select
+                  <SelectBox
+                    aria-label="Vehicle"
                     value={selectedVehicle}
                     onChange={(e) => setSelectedVehicle(e.target.value)}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
                   >
                     <option value="">-- Select a vehicle --</option>
                     {vehicles.map((vehicle) => (
@@ -490,7 +491,7 @@ const VehicleAssignment = () => {
                         {vehicle.vehicle_number} - {vehicle.vehicle_type} (Capacity: {vehicle.capacity})
                       </option>
                     ))}
-                  </select>
+                  </SelectBox>
                 )}
               </div>
 
@@ -507,7 +508,6 @@ const VehicleAssignment = () => {
                       value={selectedDriver}
                       onChange={setSelectedDriver}
                       tripDate={selectedRequest?.date_of_visit}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
                     />
                     <p className="text-xs text-gray-500 mt-2">The driver starts the trip in the app with the requester's OTP.</p>
                   </>
@@ -523,7 +523,7 @@ const VehicleAssignment = () => {
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Trip Type <span className="text-red-500">*</span>
                 </label>
-                <TripTypeSelect value={tripType} onChange={setTripType} />
+                <TripTypeChoice value={tripType} onChange={setTripType} />
               </div>
             </div>
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
+import SelectBox from '../common/SelectBox';
 import { formatDate } from '../../utils/helpers';
 
 const istDate = (when) => new Date(when).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); // YYYY-MM-DD
@@ -19,11 +20,11 @@ export const licenceRemark = (driver, tripDate) => {
 };
 
 /** Driver list for assigning a trip. Licence problems are shown as remarks only; any driver can still be chosen. */
-const DriverSelect = ({ drivers, value, onChange, tripDate, className }) => {
+const DriverSelect = ({ drivers, value, onChange, tripDate }) => {
   const remark = licenceRemark(drivers.find((d) => d.id === value), tripDate);
   return (
     <>
-      <select aria-label="Driver" value={value} onChange={(e) => onChange(e.target.value)} className={className}>
+      <SelectBox aria-label="Driver" value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">-- Select a driver --</option>
         {drivers.map((d) => {
           const r = licenceRemark(d, tripDate);
@@ -34,7 +35,7 @@ const DriverSelect = ({ drivers, value, onChange, tripDate, className }) => {
             </option>
           );
         })}
-      </select>
+      </SelectBox>
       {remark && (
         <p role="alert" className={`mt-2 flex items-start gap-2 text-sm font-medium rounded-lg border p-2.5 ${remark.serious ? 'text-red-700 bg-red-50 border-red-200' : 'text-amber-700 bg-amber-50 border-amber-200'}`}>
           <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
