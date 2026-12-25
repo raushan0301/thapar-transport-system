@@ -3,6 +3,7 @@ import { X, ArrowUp, ArrowDown, MapPin, Flag, Plus, Trash2, Loader2, AlertTriang
 import toast from 'react-hot-toast';
 import Button from '../common/Button';
 import TripTypeSelect from '../requests/TripTypeSelect';
+import DriverSelect from './DriverSelect';
 import { planSharedTrip, createSharedTrip, IST_DATE_TIME, LEG_LABEL } from '../../services/sharedTripsApi';
 
 // "45 min", or "18 h" for long waits
@@ -90,6 +91,9 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
   const seats = vehicles.find((v) => v.id === vehicleId);
   const legInfo = Object.fromEntries((plan?.legs || []).map((l) => [l.key, l]));
   const shared = keys.length > 1;
+  // The driver's licence has to last until the final stop
+  const lastStop = plan?.stops?.[plan.stops.length - 1]?.planned_at;
+  const lastDay = lastStop && new Date(lastStop).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
@@ -210,10 +214,7 @@ const TripPlanModal = ({ initialKeys, open, vehicles, drivers, onClose, onCreate
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Driver <span className="text-red-500">*</span></label>
-              <select value={driverId} onChange={(e) => setDriverId(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
-                <option value="">-- Select a driver --</option>
-                {drivers.map((d) => <option key={d.id} value={d.id}>{d.full_name} ({d.phone})</option>)}
-              </select>
+              <DriverSelect drivers={drivers} value={driverId} onChange={setDriverId} tripDate={lastDay} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
               {!drivers.length && <p className="text-xs text-red-600 mt-1">No available driver with an app account.</p>}
             </div>
           </div>

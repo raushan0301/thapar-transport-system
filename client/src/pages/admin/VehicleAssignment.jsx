@@ -13,6 +13,7 @@ import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import SharedTripsPanel from '../../components/trips/SharedTripsPanel';
 import TripTypeSelect from '../../components/requests/TripTypeSelect';
+import DriverSelect from '../../components/trips/DriverSelect';
 import TripPlanModal from '../../components/trips/TripPlanModal';
 import { fetchOpenJourneys } from '../../services/sharedTripsApi';
 
@@ -479,18 +480,13 @@ const VehicleAssignment = () => {
                 
                 {drivers.length > 0 ? (
                   <>
-                    <select
+                    <DriverSelect
+                      drivers={drivers}
                       value={selectedDriver}
-                      onChange={(e) => setSelectedDriver(e.target.value)}
+                      onChange={setSelectedDriver}
+                      tripDate={selectedRequest?.date_of_visit}
                       className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-                    >
-                      <option value="">-- Select a driver --</option>
-                      {drivers.map((driver) => (
-                        <option key={driver.id} value={driver.id}>
-                          {driver.full_name} ({driver.phone})
-                        </option>
-                      ))}
-                    </select>
+                    />
                     <p className="text-xs text-gray-500 mt-2">The driver starts the trip in the app with the requester's OTP.</p>
                   </>
                 ) : (
