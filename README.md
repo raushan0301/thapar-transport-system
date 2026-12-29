@@ -191,7 +191,7 @@ Open http://localhost:3000.
 
 ## Database
 
-The changes are in `database/migrations`. The numbered files (`001` to `020`) are run in order, and each one says at the top what it does. The files without a number are older fixes.
+The changes are in `database/migrations`. The numbered files (`001` to `021`) are run in order, and each one says at the top what it does. The files without a number are older fixes.
 
 The first tables (such as `users`, `transport_requests` and `approvals`) were made directly in Supabase, so these files alone can't build an empty database. For a new copy, first take the structure from the existing one:
 
@@ -220,7 +220,7 @@ Supabase makes no backups on its free plan, so our server makes one itself: once
 
 **To read a backup**, press **Excel** next to it, or **Read a downloaded file** for one from your computer. It becomes an Excel file with names in place of internal ids. This happens in the browser.
 
-**To put lost data back**, press **Put back lost data**. It compares a backup with the database, shows what is missing, and adds only what the Admin ticks. A record that exists is never changed or deleted. All of it is saved, or nothing. Users who come back have no password and choose a new one with "Forgot password".
+**To put lost data back**, press **Put back lost data**. It compares a backup with the database, shows what is missing, and adds only what the Admin ticks. A record that exists is never changed or deleted. All of it is saved, or nothing. Users who come back have no password, so they can't sign in until they get a new one.
 
 If the whole project is lost, or the backup is older than 30 days, turn the downloaded file into SQL and run that in Supabase's SQL editor. For users, make their logins first:
 

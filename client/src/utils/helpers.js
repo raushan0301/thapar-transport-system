@@ -116,11 +116,11 @@ export const isValidEmail = (email) => {
   return regex.test(email);
 };
 
-// Validate phone
-export const isValidPhone = (phone) => {
-  const regex = /^[0-9]{10}$/;
-  return regex.test(phone);
-};
+/** A phone number as it is saved: without the spaces, dashes and brackets people type. */
+export const cleanPhone = (phone) => String(phone || '').replace(/[\s()-]/g, '');
+
+// The same rule as in the database
+export const isValidPhone = (phone) => /^\+?[0-9]{10,15}$/.test(cleanPhone(phone));
 
 // File size validation
 export const isValidFileSize = (size, maxSize = 5242880) => { // 5MB default

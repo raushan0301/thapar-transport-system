@@ -99,36 +99,21 @@ export const deleteAttachment = async (attachmentId) => {
   }
 };
 
-/**
- * Uploads a profile image for the currently authenticated user.
- * 
- * @param {File} file - The file to upload.
- * @returns {Promise<{data: object, error: string|null}>}
- */
-export const uploadProfileImage = async (file) => {
+/** Saves the signed-in user's profile photo. Throws with a message for people. */
+export const saveProfilePhoto = async (file) => {
+  const formData = new FormData();
+  formData.append('file', await compressImage(file));
   try {
-    if (!file) {
-      throw new Error('File is required for upload');
-    }
-
-    const formData = new FormData();
-    formData.append('file', await compressImage(file));
-
-    const response = await api.post('/upload/profile', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-    });
-
-    return {
-      data: response.data.data,
-      error: null,
-    };
+    await api.post('/upload/profile', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
   } catch (error) {
-    console.error('Upload failed:', error);
-    return {
-      data: null,
-      error: error.response?.data?.error?.message || error.message || 'Profile image upload failed. Please try again.',
-    };
+    throw new Error(error.response?.data?.error?.message || 'The photo could not be sent. Check your connection and try again.');
+  }
+};
+
+export const removeProfilePhoto = async () => {
+  try {
+    await api.delete('/upload/profile');
+  } catch (error) {
+    throw new Error(error.response?.data?.error?.message || 'The photo could not be removed. Please try again.');
   }
 };

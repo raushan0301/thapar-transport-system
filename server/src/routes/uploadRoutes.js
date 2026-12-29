@@ -7,7 +7,8 @@ const {
     linkAttachmentController,
     getAttachmentsController,
     deleteAttachmentController,
-    uploadProfileImageController
+    uploadProfileImageController,
+    removeProfileImageController
 } = require('../controllers/uploadController');
 const { verifyToken } = require('../middleware/auth');
 const { uploadLimiter } = require('../middleware/rateLimiter');
@@ -24,8 +25,9 @@ router.post('/temp', verifyToken, upload.single('file'), uploadTempController);
 // Link a pre-uploaded file to a request (saves metadata to DB)
 router.post('/link', verifyToken, linkAttachmentController);
 
-// Upload profile image
+// The signed-in user's own profile photo
 router.post('/profile', verifyToken, upload.single('file'), uploadProfileImageController);
+router.delete('/profile', verifyToken, removeProfileImageController);
 
 // Get attachments for a request
 router.get('/attachments/:requestId', verifyToken, getAttachmentsController);

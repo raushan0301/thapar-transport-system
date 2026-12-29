@@ -128,6 +128,26 @@ const uploadImage = async (file, folder = 'transport-attachments') => {
     }
 };
 
+const PHOTOS = 'user-profiles';
+
+/** A profile photo: a small square around the face, whatever was sent. */
+const uploadPhoto = async (file) => {
+    if (!file?.mimetype.startsWith('image/')) throw new ValidationError('Please choose a photo');
+    let buffer;
+    try {
+        buffer = await sharp(file.buffer).rotate().resize(400, 400, { fit: 'cover', position: 'attention' }).jpeg({ quality: 82 }).toBuffer();
+    } catch {
+        throw new ValidationError("This photo can't be read. Please choose another one (JPG or PNG).");
+    }
+    return uploadFile({ ...file, buffer, size: buffer.length, mimetype: 'image/jpeg' }, PHOTOS);
+};
+
+/** Removes a profile photo from the storage. A failure leaves only an unused file. */
+const removePhoto = async (url) => {
+    const [, publicId] = String(url || '').match(new RegExp(`/(${PHOTOS}/[^/.]+)\\.[a-z]+$`)) || [];
+    if (publicId) await deleteFile(publicId).catch((err) => logger.error('An old profile photo could not be removed:', err.message));
+};
+
 /**
  * Delete file from Cloudinary
  */
@@ -227,6 +247,8 @@ const deleteAttachment = async (attachmentId, userId, userRole = 'user') => {
 module.exports = {
     uploadFile,
     uploadImage,
+    uploadPhoto,
+    removePhoto,
     deleteFile,
     saveAttachmentMetadata,
     getRequestAttachments,

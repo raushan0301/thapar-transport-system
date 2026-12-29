@@ -4,11 +4,9 @@ import { useAuth } from '../../context/AuthContext';
 import { UserPlus, Mail, Lock, User, Phone, Building, Briefcase } from 'lucide-react';
 import { getDepartments } from '../../services/departmentService';
 import apiBase from '../../utils/apiBase';
+import { cleanPhone, isValidPhone } from '../../utils/helpers';
 
 const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
-const PHONE = /^\+?[0-9]{10,15}$/;
-// People write 98765 43210 or 98765-43210
-const cleanPhone = (phone) => phone.replace(/[\s()-]/g, '');
 
 const Register = () => {
   const navigate = useNavigate();
@@ -46,7 +44,7 @@ const Register = () => {
     if (formData.password !== formData.confirmPassword) newErrors.confirmPassword = 'Passwords do not match';
     if (!formData.department_id) newErrors.department_id = 'Choose your department';
     if (!formData.phone) newErrors.phone = 'Phone is required';
-    else if (!PHONE.test(cleanPhone(formData.phone))) newErrors.phone = 'Enter a phone number with at least 10 digits';
+    else if (!isValidPhone(formData.phone)) newErrors.phone = 'Enter a phone number with at least 10 digits';
     return newErrors;
   };
 

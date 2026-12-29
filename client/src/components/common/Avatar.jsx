@@ -1,12 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { getInitials } from '../../utils/helpers';
 
 const Avatar = ({ name, src, size = 'md', className = '' }) => {
+  const [broken, setBroken] = useState(null); // an address that gave no photo
   const sizes = {
     sm: 'w-8 h-8 text-xs',
     md: 'w-10 h-10 text-sm',
     lg: 'w-12 h-12 text-base',
     xl: 'w-16 h-16 text-lg',
+    '2xl': 'w-24 h-24 text-3xl',
   };
 
   const colors = [
@@ -27,11 +29,12 @@ const Avatar = ({ name, src, size = 'md', className = '' }) => {
     return colors[charCode % colors.length];
   };
 
-  if (src) {
+  if (src && src !== broken) {
     return (
       <img
         src={src}
         alt={name || 'Avatar'}
+        onError={() => setBroken(src)}
         className={`${sizes[size]} rounded-full object-cover ${className}`}
       />
     );

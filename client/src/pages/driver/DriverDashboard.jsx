@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import DashboardLayout from '../../components/layout/DashboardLayout';
+import Avatar from '../../components/common/Avatar';
 import Loader from '../../components/common/Loader';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -293,12 +294,10 @@ const DriverDashboard = () => {
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
               <div className="bg-gradient-to-br from-blue-600 to-indigo-700 px-5 pt-6 pb-8">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-full bg-white/20 ring-2 ring-white/30 flex items-center justify-center">
-                    <span className="text-xl font-black text-white">{profile?.full_name?.charAt(0)?.toUpperCase() || '?'}</span>
-                  </div>
+                  <Avatar name={profile?.full_name} src={profile?.avatar_url} size="lg" className="ring-2 ring-white/30 shrink-0" />
                   <div className="min-w-0">
                     <p className="font-black text-white truncate">{profile?.full_name}</p>
-                    <p className="text-blue-200 text-xs mt-0.5">{profile?.designation || 'Driver'}</p>
+                    <p className="text-blue-200 text-xs mt-0.5">Driver</p>
                   </div>
                 </div>
               </div>
@@ -321,7 +320,7 @@ const DriverDashboard = () => {
 
               <div className="px-4 pb-4">
                 <button
-                  onClick={() => navigate('/driver/profile')}
+                  onClick={() => navigate('/profile')}
                   className="w-full py-2.5 border border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl text-sm font-bold transition-colors flex items-center justify-center gap-2"
                 >
                   <User className="w-4 h-4" /> Edit Profile
@@ -364,7 +363,7 @@ const DriverDashboard = () => {
               <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest px-2 mb-2">Quick Navigation</p>
               {[
                 { icon: ClipboardList, label: 'All Assignments', path: '/driver/assignments' },
-                { icon: User, label: 'My Profile', path: '/driver/profile' },
+                { icon: User, label: 'My Profile', path: '/profile' },
               ].map(({ icon: Icon, label, path }) => (
                 <button
                   key={path}
