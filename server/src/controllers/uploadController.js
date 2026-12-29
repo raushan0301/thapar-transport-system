@@ -3,6 +3,7 @@ const { uploadFile, uploadImage, saveAttachmentMetadata, getRequestAttachments, 
 const { successResponse } = require('../utils/responseFormatter');
 const { ValidationError, NotFoundError } = require('../utils/errorTypes');
 const { supabaseAdmin } = require('../config/database');
+const { fail, loadInvolved } = require('../utils/tripHelpers');
 
 // Configure multer for memory storage
 const storage = multer.memoryStorage();
@@ -14,6 +15,16 @@ const upload = multer({
         fileSize: 20 * 1024 * 1024
     }
 });
+
+// Files are added by the person who asked for the trip, or by the Admin. Anyone else is refused.
+const mayAddFiles = async (req, res, requestId) => {
+    const { data: request, error } = await supabaseAdmin
+        .from('transport_requests').select('user_id').eq('id', requestId).maybeSingle();
+    if (error || !request) throw new NotFoundError('Transport request not found');
+    if (request.user_id === req.user.id || req.profile.role === 'admin') return true;
+    fail(res, 403, 'You cannot add files to this request');
+    return false;
+};
 
 /**
  * Upload attachment for a request
@@ -30,19 +41,7 @@ const uploadAttachmentController = async (req, res, next) => {
             throw new ValidationError('Request ID is required');
         }
 
-        // IDOR Protection: Prevent users from uploading attachments to other people's requests
-        if (req.profile.role === 'user') {
-            const { data: reqCheck, error: checkErr } = await supabaseAdmin
-                .from('transport_requests')
-                .select('user_id')
-                .eq('id', requestId)
-                .single();
-            
-            if (checkErr || !reqCheck) throw new NotFoundError('Transport request not found');
-            if (reqCheck.user_id !== req.user.id) {
-                return res.status(403).json({ success: false, message: 'Unauthorized to upload attachments to this request' });
-            }
-        }
+        if (!await mayAddFiles(req, res, requestId)) return;
 
         // Determine if it's an image
         const isImage = req.file.mimetype.startsWith('image/');
@@ -128,19 +127,7 @@ const linkAttachmentController = async (req, res, next) => {
             throw new ValidationError('requestId, file_url, and file_name are required');
         }
 
-        // IDOR Protection: standard users may only attach to their own requests
-        if (req.profile.role === 'user') {
-            const { data: reqCheck, error: checkErr } = await supabaseAdmin
-                .from('transport_requests')
-                .select('user_id')
-                .eq('id', requestId)
-                .single();
-
-            if (checkErr || !reqCheck) throw new NotFoundError('Transport request not found');
-            if (reqCheck.user_id !== req.user.id) {
-                return res.status(403).json({ success: false, message: 'Unauthorized to attach files to this request' });
-            }
-        }
+        if (!await mayAddFiles(req, res, requestId)) return;
 
         const attachment = await saveAttachmentMetadata(
             requestId,
@@ -160,27 +147,13 @@ const linkAttachmentController = async (req, res, next) => {
 };
 
 /**
- * Get attachments for a request
+ * Get attachments for a request, for the people involved in it
  */
 const getAttachmentsController = async (req, res, next) => {
     try {
-        const { requestId } = req.params;
+        if (!await loadInvolved(req, res)) return;
 
-        // IDOR Protection for attachments
-        if (req.profile.role === 'user') {
-            const { data: reqCheck, error: checkErr } = await supabaseAdmin
-                .from('transport_requests')
-                .select('user_id')
-                .eq('id', requestId)
-                .single();
-            
-            if (checkErr || !reqCheck) throw new NotFoundError('Transport request not found');
-            if (reqCheck.user_id !== req.user.id) {
-                return res.status(403).json({ success: false, message: 'Unauthorized to view attachments for this request' });
-            }
-        }
-
-        const attachments = await getRequestAttachments(requestId);
+        const attachments = await getRequestAttachments(req.params.requestId);
 
         successResponse(res, attachments, 'Attachments fetched successfully');
     } catch (error) {

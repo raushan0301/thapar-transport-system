@@ -2,29 +2,9 @@ const express = require('express');
 const router = express.Router();
 const { supabaseAdmin } = require('../config/database');
 const { verifyToken } = require('../middleware/auth');
-const { isTripHead } = require('../utils/tripHelpers');
+const { loadInvolved } = require('../utils/tripHelpers');
 const { confirmTrip, disputeTrip } = require('../utils/tripCompletion');
 const { carLogsOf } = require('../services/tripService');
-
-// The request, for everyone involved in it: whoever asked for it, its head, its driver, the
-// Registrar and the Admin. Anyone else gets an answer that refuses, and null comes back here.
-const loadInvolved = async (req, res) => {
-    const { data: trip, error } = await supabaseAdmin.from('transport_requests')
-        .select('id, user_id, head_id, custom_head_email, driver:drivers(user_id)')
-        .eq('id', req.params.requestId).maybeSingle();
-    if (error) throw error;
-    if (!trip) {
-        res.status(404).json({ success: false, message: 'Request not found' });
-        return null;
-    }
-    const office = ['admin', 'registrar'].includes(req.profile.role);
-    const staff = office || trip.driver?.user_id === req.user.id;
-    if (!staff && trip.user_id !== req.user.id && !isTripHead(req.profile, trip)) {
-        res.status(403).json({ success: false, message: 'You cannot see this trip' });
-        return null;
-    }
-    return { trip, office, staff };
-};
 
 // GET /api/v1/requests/:requestId/approvals
 // Who approved or rejected the request, for everyone involved in it. The database itself would

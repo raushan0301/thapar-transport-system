@@ -48,4 +48,21 @@ const requirePhoto = (res, file, what) => {
 const isTripHead = (profile, trip) => profile?.role === 'head'
     && (trip.head_id === profile.id || (!!profile.email && trip.custom_head_email === profile.email));
 
-module.exports = { fail, isTripHead, checkOtp, readNumber, requirePhoto, OTP_TRIES };
+// The request in the address (:requestId), for everyone involved in it: whoever asked for it, its
+// head, its driver, the Registrar and the Admin. Anyone else is refused, and gets null here.
+const loadInvolved = async (req, res) => {
+    const { data: trip, error } = await supabaseAdmin.from('transport_requests')
+        .select('id, user_id, head_id, custom_head_email, driver:drivers(user_id)')
+        .eq('id', req.params.requestId).maybeSingle();
+    if (error) throw error;
+    if (!trip) { fail(res, 404, 'Request not found'); return null; }
+    const office = ['admin', 'registrar'].includes(req.profile.role);
+    const staff = office || trip.driver?.user_id === req.user.id;
+    if (!staff && trip.user_id !== req.user.id && !isTripHead(req.profile, trip)) {
+        fail(res, 403, 'You cannot see this request');
+        return null;
+    }
+    return { trip, office, staff };
+};
+
+module.exports = { fail, isTripHead, loadInvolved, checkOtp, readNumber, requirePhoto, OTP_TRIES };
