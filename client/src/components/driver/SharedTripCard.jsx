@@ -53,7 +53,7 @@ const Stop = ({ trip, stop, leg, index, isNext, locked, onChanged }) => {
           <p className="text-sm font-bold text-gray-900 flex items-center gap-1.5 flex-wrap">
             <Icon className={`w-4 h-4 ${stop.kind === 'pickup' ? 'text-green-600' : 'text-red-600'}`} />
             {stop.kind === 'pickup' ? 'Pick up' : 'Drop'} {leg.requester}
-            <span className="text-xs font-normal text-gray-500">{leg.request_number} · {LEG_LABEL[leg.leg]} · {leg.persons} person{leg.persons === 1 ? '' : 's'}</span>
+            <span className="text-xs font-normal text-gray-500">Request {leg.request_number} · {LEG_LABEL[leg.leg]} · {leg.persons} person{leg.persons === 1 ? '' : 's'}</span>
             {stop.kind === 'pickup' && <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${ls.cls}`}>{ls.label}</span>}
           </p>
           {guest && <p className="text-sm font-semibold text-indigo-700 mt-0.5 flex items-center gap-1.5"><User className="w-4 h-4 shrink-0" />Guest: {guest.name}</p>}

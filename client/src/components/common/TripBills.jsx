@@ -79,7 +79,7 @@ const CarLog = ({ car, request }) => {
   return (
     <div className="space-y-3">
       <p className="text-sm font-bold text-gray-900">
-        {car.trip_number} <span className="font-normal text-gray-500">· {car.legs.map((l) => LEGS[l]).join(' and ')}</span>
+        Trip {car.trip_number} <span className="font-normal text-gray-500">· {car.legs.map((l) => LEGS[l]).join(' and ')}</span>
       </p>
       <MeterPhotos of={car} />
       {!checked && (

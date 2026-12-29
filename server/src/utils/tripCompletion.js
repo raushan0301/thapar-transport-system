@@ -26,7 +26,7 @@ const notifyTripFinished = async (db, trip) => {
     await notify(db, [{
         user_id: trip.user_id,
         title: 'Please Confirm Your Trip',
-        message: `Your trip to ${trip.place_of_visit} (${trip.request_number}) has been completed by the driver. Please review the details and confirm it.`,
+        message: `Your trip to ${trip.place_of_visit} (request ${trip.request_number}) has been completed by the driver. Please review the details and confirm it.`,
         type: 'info',
         related_request_id: trip.id,
     }]);
@@ -93,7 +93,7 @@ const confirmTrip = async (db, trip) => {
         ...admins.map((id) => ({
             user_id: id,
             title: 'Trip Confirmed by Requester',
-            message: `Trip ${data.request_number} was confirmed: ${Math.round(distance)} km, ₹${data.total_amount}. The vehicle and driver are available again.`,
+            message: `The trip of request ${data.request_number} was confirmed: ${Math.round(distance)} km, ₹${data.total_amount}. The vehicle and driver are available again.`,
             type: 'info',
             related_request_id: data.id,
         })),
@@ -117,7 +117,7 @@ const disputeTrip = async (db, trip, note) => {
     await notify(db, admins.map((id) => ({
         user_id: id,
         title: 'Problem Reported on a Trip',
-        message: `The requester reported a problem with trip ${data.request_number}: "${note}". Open the request, check the trip and complete it.`,
+        message: `The requester reported a problem with the trip of request ${data.request_number}: "${note}". Open the request, check the trip and complete it.`,
         type: 'info',
         related_request_id: data.id,
     })));

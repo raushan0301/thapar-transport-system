@@ -180,7 +180,18 @@ router.delete('/:id', verifyToken, checkRole(['admin']), async (req, res) => {
     }
 
     try {
-        const { data: person } = await supabaseAdmin.from('users').select('full_name').eq('id', id).maybeSingle();
+        const [{ data: person }, { count, error: countError }] = await Promise.all([
+            supabaseAdmin.from('users').select('full_name').eq('id', id).maybeSingle(),
+            supabaseAdmin.from('transport_requests').select('id', { count: 'exact', head: true }).eq('user_id', id),
+        ]);
+        if (countError) throw countError;
+        // Their requests, with the trips and bills, are records that must stay
+        if (count) {
+            return res.status(409).json({
+                success: false,
+                message: `${person?.full_name || 'This person'} has ${count} request${count === 1 ? '' : 's'} in the records, so the account can't be deleted.`,
+            });
+        }
 
         // Step 1: Delete from Supabase Auth (this also cascades to users table if FK is set,
         // but we do it explicitly to be safe)

@@ -20,18 +20,18 @@ const WAITING_CAR = ['pending_vehicle', 'approved_awaiting_vehicle'];
 
 const joinNote = (wish, status) => {
   if (!wish.still_open) {
-    return { tone: 'amber', title: `The car you asked to join (${wish.trip_number}) is no longer available`, text: 'It has left or was cancelled. You will get a vehicle as usual.' };
+    return { tone: 'amber', title: `The car you asked to join (trip ${wish.trip_number}) is no longer available`, text: 'It has left or was cancelled. You will get a vehicle as usual.' };
   }
   const when = `${formatDate(wish.trip_date)} at ${wish.start_time}`;
   if (WAITING_APPROVAL.includes(status)) {
-    return { tone: 'blue', title: `You asked to join ${wish.trip_number}, leaving ${when}`, text: 'Once your request is approved, the Transport Office adds you to this car. If it has left or is full by then, you get a vehicle as usual.' };
+    return { tone: 'blue', title: `You asked to join trip ${wish.trip_number}, leaving ${when}`, text: 'Once your request is approved, the Transport Office adds you to this car. If it has left or is full by then, you get a vehicle as usual.' };
   }
-  return { tone: 'blue', title: `You asked to join ${wish.trip_number}, leaving ${when}`, text: 'Your request is approved. The Transport Office will add you to this car and tell you your pickup time. If it is full by then, you get a vehicle as usual.' };
+  return { tone: 'blue', title: `You asked to join trip ${wish.trip_number}, leaving ${when}`, text: 'Your request is approved. The Transport Office will add you to this car and tell you your pickup time. If it is full by then, you get a vehicle as usual.' };
 };
 // "TP-2026-0004 is billed 88 km, the distance on the car's meter. …"
 const splitNote = (leg, others) => {
   const t = leg.trip;
-  const bill = `${t.trip_number} is billed ${t.meter_km} km, the distance on the car's meter.`;
+  const bill = `Trip ${t.trip_number} is billed ${t.meter_km} km, the distance on the car's meter.`;
   return others ? `${bill} It is one bill for the whole trip, which other requests shared.` : bill;
 };
 
@@ -134,7 +134,7 @@ const JourneyCard = ({ request, userId }) => {
               <div key={l.id} className="rounded-lg bg-gray-50 px-4 py-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2 mb-1">
                   <span className="font-semibold text-gray-900">{LEG_LABEL[l.leg]}</span>
-                  <span className="text-gray-600">on {l.trip?.trip_number}</span>
+                  <span className="text-gray-600">on trip <b className="text-gray-900">{l.trip?.trip_number}</b></span>
                   {!absent && <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${ts.cls}`}>{ts.label}</span>}
                   <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${ls.cls}`}>{ls.label}</span>
                 </div>
@@ -173,6 +173,13 @@ const JourneyCard = ({ request, userId }) => {
       )}
       {isReturn && !legs.some((l) => l.leg === 'return') && ['vehicle_assigned', 'in_progress'].includes(request.current_status) && (
         <p className="text-sm text-gray-600">The Transport Office will arrange your return and tell you the pickup time.</p>
+      )}
+
+      {/* The two numbers look alike, and one trip may carry several requests */}
+      {legs.length > 0 && (
+        <p className="mt-3 text-xs text-gray-600">
+          <b>{request.request_number}</b> is the number of this request. A number with TP, like <b>{legs[0].trip?.trip_number}</b>, is a trip of the car, which can carry more than one request.
+        </p>
       )}
 
       {mine && nextPickup && (

@@ -68,7 +68,7 @@ const TripCard = ({ trip, group, cars, setShowCompletionForm }) => {
                 <p className="font-mono font-black text-gray-900 text-sm leading-tight">
                   {trip.is_reconstructed ? `REF-${trip.id?.substring(0, 6).toUpperCase()}` : (trip.request_number || '—')}
                 </p>
-                {cars.length > 0 && <p className="text-xs text-gray-500 mt-0.5">on {cars.map((c) => c.trip_number).join(' and ')}</p>}
+                {cars.length > 0 && <p className="text-xs text-gray-500 mt-0.5">on trip {cars.map((c) => c.trip_number).join(' and ')}</p>}
               </div>
             </div>
             <StatusBadge status={isOff && !['cancelled', 'rejected'].includes(trip.current_status) ? 'not_yours' : trip.current_status} />
@@ -177,7 +177,7 @@ const TripCard = ({ trip, group, cars, setShowCompletionForm }) => {
 const CancelledTripCard = ({ trip }) => (
   <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
     <div className="flex items-center justify-between gap-3">
-      <p className="font-mono font-black text-gray-900 text-sm">{trip.trip_number}</p>
+      <p className="font-mono font-black text-gray-900 text-sm">Trip {trip.trip_number}</p>
       <StatusBadge status="cancelled" />
     </div>
     <p className="text-sm text-gray-600 mt-2">

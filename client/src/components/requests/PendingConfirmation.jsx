@@ -50,7 +50,7 @@ const PendingConfirmation = () => {
           className="w-full max-w-xl mx-auto rounded-2xl shadow-2xl px-4 py-3 flex items-center gap-3 pointer-events-auto bg-amber-500 text-white text-left">
           <ClipboardCheck className="w-5 h-5 shrink-0" />
           <span className="flex-1 min-w-0 text-sm font-bold">
-            {waiting.length === 1 ? `${waiting[0].request_number} is waiting for your confirmation` : `${waiting.length} trips are waiting for your confirmation`}
+            {waiting.length === 1 ? `Request ${waiting[0].request_number} is waiting for your confirmation` : `${waiting.length} trips are waiting for your confirmation`}
           </span>
           <span className="px-3 py-1.5 bg-white text-amber-700 rounded-lg text-sm font-bold">Review</span>
         </button>
@@ -64,7 +64,7 @@ const PendingConfirmation = () => {
         <ClipboardCheck className="w-12 h-12 mx-auto text-amber-500" strokeWidth={1.5} />
         <h2 id="pending-confirmation-title" className="mt-3 text-xl font-bold text-gray-900">Your confirmation is pending</h2>
         <p className="mt-2 text-gray-600">
-          The driver has finished <b>{fresh.request_number}</b> to {fresh.place_of_visit} ({formatDate(fresh.date_of_visit)}).
+          The driver has finished the trip of request <b>{fresh.request_number}</b> to {fresh.place_of_visit} ({formatDate(fresh.date_of_visit)}).
           Please check the trip and confirm it. The vehicle and driver stay booked until you do.
         </p>
         <div className="mt-6 flex gap-3">

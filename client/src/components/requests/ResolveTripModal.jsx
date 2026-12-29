@@ -188,7 +188,7 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
       await createNotification({
         user_id: request.user_id,
         title: 'Trip Completed',
-        message: `The Transport Office has resolved the problem you reported and completed trip ${request.request_number}. Distance: ${distance} km.`,
+        message: `The Transport Office has resolved the problem you reported and completed the trip of request ${request.request_number}. Distance: ${distance} km.`,
         type: 'info',
         related_request_id: request.id
       });
@@ -378,7 +378,7 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
                 <p className="font-semibold">The bill is the car meter's distance for the whole trip.</p>
                 {carTrips.map((t) => (
                   <p key={t.trip_number}>
-                    {t.trip_number} ({t.legs.map((l) => `${l.leg === 'return' ? 'Return' : 'Outward'}${l.status === 'no_show' ? ', passenger absent' : ''}`).join(' and ')}):
+                    Trip {t.trip_number} ({t.legs.map((l) => `${l.leg === 'return' ? 'Return' : 'Outward'}${l.status === 'no_show' ? ', passenger absent' : ''}`).join(' and ')}):
                     {' '}car meter {t.opening_meter ?? '—'} → {t.closing_meter ?? '—'} ({t.meter_km ?? '—'} km)
                   </p>
                 ))}

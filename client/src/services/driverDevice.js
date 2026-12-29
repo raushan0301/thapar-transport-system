@@ -3,6 +3,7 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { accessToken, renewAccess, savedToken } from './session';
 import { sendPoints, pointsBody, fetchPhoneKey } from './trackingApi';
 import apiBase from '../utils/apiBase';
+import { namedNumber } from '../utils/helpers';
 
 /**
  * Where the driver's location comes from, and how points are uploaded:
@@ -215,8 +216,8 @@ export const scheduleTripReminders = async (trips, byItself = false) => {
         id: reminderId(t.request_id),
         title: byItself ? 'Trip in 30 minutes' : 'Trip in 30 minutes: share your location',
         body: byItself
-          ? `${t.request_number} to ${t.place_of_visit}. Your location is now shared by itself.`
-          : `${t.request_number} to ${t.place_of_visit}. Tap to open TTMS and start sharing your location.`,
+          ? `${namedNumber(t.request_number)} to ${t.place_of_visit}. Your location is now shared by itself.`
+          : `${namedNumber(t.request_number)} to ${t.place_of_visit}. Tap to open TTMS and start sharing your location.`,
         channelId: CHANNEL_ID,
         schedule: { at: new Date(t.opens_at), allowWhileIdle: true },
         extra: { request_id: t.request_id, channel: CHANNEL_ID, byItself },

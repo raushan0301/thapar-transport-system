@@ -108,18 +108,18 @@ const pickLegs = async (keys) => {
     const picked = keys.map((k) => {
         const hit = byKey[k];
         if (!hit) throw Object.assign(new Error('A chosen journey has no pickup and destination pins on the map'), { statusCode: 400 });
-        if (taken[k]) throw Object.assign(new Error(`${hit.request.request_number}: this journey is already on a trip`), { statusCode: 409 });
+        if (taken[k]) throw Object.assign(new Error(`Request ${hit.request.request_number}: this journey is already on a trip`), { statusCode: 409 });
         const status = hit.request.current_status;
         if (hit.leg.leg === 'out' && !NEEDS_CAR.includes(status)) {
-            throw Object.assign(new Error(`${hit.request.request_number} is not waiting for a vehicle`), { statusCode: 409 });
+            throw Object.assign(new Error(`Request ${hit.request.request_number} is not waiting for a vehicle`), { statusCode: 409 });
         }
         if (hit.leg.leg === 'return') {
             if (![...NEEDS_CAR, ...ON_THE_WAY].includes(status)) {
-                throw Object.assign(new Error(`${hit.request.request_number} can no longer be given a return`), { statusCode: 409 });
+                throw Object.assign(new Error(`Request ${hit.request.request_number} can no longer be given a return`), { statusCode: 409 });
             }
             // The outward journey must be on a trip already, or on this one
             if (!taken[`${hit.request.id}:out`] && !keys.includes(`${hit.request.id}:out`)) {
-                throw Object.assign(new Error(`${hit.request.request_number}: plan the outward journey first`), { statusCode: 409 });
+                throw Object.assign(new Error(`Request ${hit.request.request_number}: plan the outward journey first`), { statusCode: 409 });
             }
         }
         return hit;
@@ -146,8 +146,8 @@ const busyNotes = async (vehicleId, driverId, date) => {
         db.from('trips').select('trip_number, start_time').eq('vehicle_id', vehicleId).eq('trip_date', date).in('status', ['planned', 'in_progress']),
         db.from('trips').select('trip_number, start_time').eq('driver_id', driverId).eq('trip_date', date).in('status', ['planned', 'in_progress']),
     ]);
-    (vTrips || []).forEach((t) => notes.push(`The vehicle is also on ${t.trip_number} at ${t.start_time.slice(0, 5)}`));
-    (dTrips || []).forEach((t) => notes.push(`The driver is also on ${t.trip_number} at ${t.start_time.slice(0, 5)}`));
+    (vTrips || []).forEach((t) => notes.push(`The vehicle is also on trip ${t.trip_number} at ${t.start_time.slice(0, 5)}`));
+    (dTrips || []).forEach((t) => notes.push(`The driver is also on trip ${t.trip_number} at ${t.start_time.slice(0, 5)}`));
     return [...new Set(notes)];
 };
 
@@ -308,7 +308,7 @@ router.post('/', handle(async (req, res) => {
     }
     await db.from('approvals').insert(plan.legs.map((l) => ({
         request_id: l.request_id, approver_id: req.user.id, approver_role: 'admin', action: 'vehicle_assigned',
-        comment: `${l.leg === 'return' ? 'Return' : 'Trip'} on ${trip.trip_number}${Object.keys(requests).length > 1 ? ' (shared)' : ''}: ${vehicle.vehicle_number}, driver ${driver.full_name}`,
+        comment: `${l.leg === 'return' ? 'Return' : 'Outward'} journey on trip ${trip.trip_number}${Object.keys(requests).length > 1 ? ' (shared)' : ''}: ${vehicle.vehicle_number}, driver ${driver.full_name}`,
     })));
     await Promise.all([
         db.from('vehicles').update({ is_available: false, updated_at: now }).eq('id', vehicle.id),
@@ -323,7 +323,7 @@ router.post('/', handle(async (req, res) => {
             return {
                 user_id: r.user_id,
                 title: l.leg === 'return' ? 'Return Journey Arranged' : 'Vehicle Assigned',
-                message: `${l.leg === 'return' ? 'Your return' : 'Your trip'} ${r.request_number} is on ${trip.trip_number}: ${vehicle.vehicle_number}, driver ${driver.full_name} (${driver.phone}). Pickup around ${when(pickupOf[l.key])}.${others(plan.legs.filter((x) => x.request_id !== l.request_id).reduce((s, x) => s + x.persons, 0))} Give the driver your OTP when you get in.`,
+                message: `${l.leg === 'return' ? 'The return of your request' : 'Your request'} ${r.request_number} is on trip ${trip.trip_number}: ${vehicle.vehicle_number}, driver ${driver.full_name} (${driver.phone}). Pickup around ${when(pickupOf[l.key])}.${others(plan.legs.filter((x) => x.request_id !== l.request_id).reduce((s, x) => s + x.persons, 0))} Give the driver your OTP when you get in.`,
                 type: 'info',
                 related_request_id: r.id,
             };
@@ -331,13 +331,13 @@ router.post('/', handle(async (req, res) => {
         {
             user_id: driver.user_id,
             title: 'New Trip Assigned',
-            message: `${trip.trip_number}: ${plan.stops.length} stops, ${legs.length} passenger journey${legs.length === 1 ? '' : 's'}, first pickup ${when(plan.stops[0].planned_at)}. Open My Trips for the stop list.`,
+            message: `Trip ${trip.trip_number}: ${plan.stops.length} stops, ${legs.length} passenger journey${legs.length === 1 ? '' : 's'}, first pickup ${when(plan.stops[0].planned_at)}. Open My Trips for the stop list.`,
             type: 'info',
         },
     ]);
 
     const notes = await busyNotes(vehicle.id, driver.id, trip.trip_date);
-    res.json({ success: true, message: `${trip.trip_number} planned`, trip, notes: notes.filter((n) => !n.includes(trip.trip_number)) });
+    res.json({ success: true, message: `Trip ${trip.trip_number} planned`, trip, notes: notes.filter((n) => !n.includes(trip.trip_number)) });
 }));
 
 /**
@@ -371,7 +371,7 @@ const removeLeg = async (trip, leg, byUser, reason, { tell = true } = {}) => {
         await notify([{
             user_id: request.user_id,
             title: leg.leg === 'return' ? 'Return Journey Changed' : 'Vehicle Assignment Changed',
-            message: `${leg.leg === 'return' ? 'The return' : 'The vehicle'} for ${request.request_number} has been taken off its trip${reason ? ` (${reason})` : ''}. The Transport Office will arrange it again.`,
+            message: `${leg.leg === 'return' ? 'The return' : 'The vehicle'} for request ${request.request_number} has been taken off its trip${reason ? ` (${reason})` : ''}. The Transport Office will arrange it again.`,
             type: 'info',
             related_request_id: request.id,
         }]);
@@ -421,10 +421,10 @@ router.post('/:id/cancel', handle(async (req, res) => {
         trip_number: trip.trip_number, request_ids: [...new Set(planned.map((l) => l.request_id))], by: req.profile.full_name || 'Admin', reason: reason || null,
     });
     if (trip.driver?.user_id) {
-        await notify([{ user_id: trip.driver.user_id, title: 'Trip Cancelled', message: `${trip.trip_number} has been cancelled by the Transport Office.`, type: 'info' }]);
+        await notify([{ user_id: trip.driver.user_id, title: 'Trip Cancelled', message: `Trip ${trip.trip_number} has been cancelled by the Transport Office.`, type: 'info' }]);
     }
     realtime.emitSharedState(trip.id, trip.legs.map((l) => l.request_id), 'ended', 'cancelled');
-    res.json({ success: true, message: `${trip.trip_number} cancelled` });
+    res.json({ success: true, message: `Trip ${trip.trip_number} cancelled` });
 }));
 
 // The meter as the driver left it cannot be changed by anyone but the Admin, and every change
@@ -504,12 +504,12 @@ router.post('/:id/correct-meter', handle(async (req, res) => {
     await notify([...changed.values()].map(({ request, from, to }) => ({
         user_id: request.user_id,
         title: 'Trip Distance Corrected',
-        message: `The Transport Office corrected the car meter of your trip ${request.request_number}. You are now billed ${money(to)} (before: ${money(from)}).`,
+        message: `The Transport Office corrected the car meter for your request ${request.request_number}. You are now billed ${money(to)} (before: ${money(from)}).`,
         type: 'info',
         related_request_id: request.id,
     })));
-    const now = [...changed.values()].map(({ request, to }) => `${request.request_number} is billed ${money(to)}`).join('; ');
-    res.json({ success: true, message: `Meter reading of ${trip.trip_number} corrected.${now ? ` ${now}.` : ''}`, trip: saved });
+    const now = [...changed.values()].map(({ request, to }) => `Request ${request.request_number} is billed ${money(to)}`).join('; ');
+    res.json({ success: true, message: `Meter reading of trip ${trip.trip_number} corrected.${now ? ` ${now}.` : ''}`, trip: saved });
 }));
 
 // ─── Join a car already going ───────────────────────────────────────────────
@@ -717,7 +717,7 @@ const dropJoinWishes = async (tripId, tripNumber, why) => {
     await notify((wishes || []).map((r) => ({
         user_id: r.user_id,
         title: 'Shared Car Not Available',
-        message: `The car you asked to join (${tripNumber}) ${why}. Your request ${r.request_number} will be given a vehicle as usual.`,
+        message: `The car you asked to join (trip ${tripNumber}) ${why}. Your request ${r.request_number} will be given a vehicle as usual.`,
         type: 'info',
         related_request_id: r.id,
     })));
@@ -731,13 +731,13 @@ router.post('/:id/add-request', handle(async (req, res) => {
     if (!trip) return fail(res, 404, 'Trip not found');
     if (trip.status !== 'planned') {
         await dropJoinWishes(trip.id, trip.trip_number, trip.status === 'cancelled' ? 'was cancelled' : 'has already left');
-        return fail(res, 409, `${trip.trip_number} has ${trip.status === 'cancelled' ? 'been cancelled' : 'already started'}; assign this request as usual`);
+        return fail(res, 409, `Trip ${trip.trip_number} has ${trip.status === 'cancelled' ? 'been cancelled' : 'already started'}; assign this request as usual`);
     }
     const { legs: picked, requests } = await pickLegs([`${requestId}:out`]);
     const request = requests[requestId];
 
     const { legs: onTrip, requests: tripRequests, journeys } = await tripJourneys(trip.id);
-    if (journeys.length !== onTrip.length) return fail(res, 409, `${trip.trip_number}: a passenger has no map pins, so it cannot be re-planned`);
+    if (journeys.length !== onTrip.length) return fail(res, 409, `Trip ${trip.trip_number}: a passenger has no map pins, so it cannot be re-planned`);
     const { data: vehicle } = await db.from('vehicles').select('id, vehicle_number, capacity').eq('id', trip.vehicle_id).maybeSingle();
     const fit = await tryJoin(trip, journeys, picked, vehicle?.capacity);
     // `anyway`: the Admin has seen who waits or travels longer. Without seats it cannot be done
@@ -748,12 +748,12 @@ router.post('/:id/add-request', handle(async (req, res) => {
             await notify([{
                 user_id: request.user_id,
                 title: 'Shared Car Not Available',
-                message: `${request.request_number} could not join ${trip.trip_number} (${fit.reason}). It will be given a vehicle as usual.`,
+                message: `Request ${request.request_number} could not join trip ${trip.trip_number} (${fit.reason}). It will be given a vehicle as usual.`,
                 type: 'info',
                 related_request_id: requestId,
             }]);
         }
-        return fail(res, 409, `Does not fit ${trip.trip_number}: ${fit.reason}. The request now waits for a vehicle as usual.`);
+        return fail(res, 409, `Does not fit trip ${trip.trip_number}: ${fit.reason}. The request now waits for a vehicle as usual.`);
     }
     const { plan } = fit;
 
@@ -765,7 +765,7 @@ router.post('/:id/add-request', handle(async (req, res) => {
         trip_id: trip.id, request_id: requestId, leg: 'out', persons: newInfo.persons, solo_km: newInfo.solo_km,
     }]).select('id, request_id, leg').single();
     if (legError) {
-        if (legError.code === '23505') return fail(res, 409, `${request.request_number} is already on a trip`);
+        if (legError.code === '23505') return fail(res, 409, `Request ${request.request_number} is already on a trip`);
         throw legError;
     }
     const legId = Object.fromEntries([...onTrip, newLeg].map((l) => [`${l.request_id}:${l.leg}`, l.id]));
@@ -793,7 +793,7 @@ router.post('/:id/add-request', handle(async (req, res) => {
     }).eq('id', requestId).in('current_status', NEEDS_CAR);
     await db.from('approvals').insert([{
         request_id: requestId, approver_id: req.user.id, approver_role: 'admin', action: 'vehicle_assigned',
-        comment: `Joined ${trip.trip_number} (shared): ${vehicle?.vehicle_number || ''}, driver ${trip.driver?.full_name || ''}`,
+        comment: `Joined trip ${trip.trip_number} (shared): ${vehicle?.vehicle_number || ''}, driver ${trip.driver?.full_name || ''}`,
     }]);
 
     const pickupAt = Object.fromEntries(plan.stops.filter((s) => s.kind === 'pickup').map((s) => [legId[s.key], s.planned_at]));
@@ -804,26 +804,26 @@ router.post('/:id/add-request', handle(async (req, res) => {
         {
             user_id: request.user_id,
             title: 'Vehicle Assigned',
-            message: `Your trip ${request.request_number} joins ${trip.trip_number}: ${vehicle?.vehicle_number || ''}, driver ${trip.driver?.full_name || ''} (${trip.driver?.phone || ''}). Pickup around ${when(pickupAt[newLeg.id])}. You share the vehicle with ${others} other ${others === 1 ? 'person' : 'people'}. Give the driver your OTP when you get in.`,
+            message: `Your request ${request.request_number} joins trip ${trip.trip_number}: ${vehicle?.vehicle_number || ''}, driver ${trip.driver?.full_name || ''} (${trip.driver?.phone || ''}). Pickup around ${when(pickupAt[newLeg.id])}. You share the vehicle with ${others} other ${others === 1 ? 'person' : 'people'}. Give the driver your OTP when you get in.`,
             type: 'info',
             related_request_id: requestId,
         },
         ...moved.filter((l) => byRequest[l.request_id]).map((l) => ({
             user_id: byRequest[l.request_id].user_id,
             title: 'Pickup Time Changed',
-            message: `One more passenger joined ${trip.trip_number}. Your new ${l.leg === 'return' ? 'return ' : ''}pickup time for ${byRequest[l.request_id].request_number} is around ${when(pickupAt[l.id])}.`,
+            message: `One more passenger joined trip ${trip.trip_number}. Your new ${l.leg === 'return' ? 'return ' : ''}pickup time for request ${byRequest[l.request_id].request_number} is around ${when(pickupAt[l.id])}.`,
             type: 'info',
             related_request_id: l.request_id,
         })),
         ...(trip.driver?.user_id ? [{
             user_id: trip.driver.user_id,
             title: 'Passenger Added',
-            message: `${trip.trip_number}: one more passenger, now ${plan.stops.length} stops, first pickup ${when(plan.stops[0].planned_at)}. Open My Trips for the new stop list.`,
+            message: `Trip ${trip.trip_number}: one more passenger, now ${plan.stops.length} stops, first pickup ${when(plan.stops[0].planned_at)}. Open My Trips for the new stop list.`,
             type: 'info',
         }] : []),
     ]);
     realtime.emitStops(trip.id, [...onTrip.map((l) => l.request_id), requestId]);
-    res.json({ success: true, message: `${request.request_number} added to ${trip.trip_number}`, moved: moved.length });
+    res.json({ success: true, message: `Request ${request.request_number} added to trip ${trip.trip_number}`, moved: moved.length });
 }));
 
 // ─── Driver ─────────────────────────────────────────────────────────────────
@@ -896,7 +896,7 @@ router.post('/:id/start', upload.single('photo'), handle(async (req, res) => {
     await notify(trips.oneLegPerRequest(trip.legs.filter((l) => l.status === 'planned')).map((l) => ({
         user_id: l.request.user_id,
         title: 'Your Driver Has Set Off',
-        message: `${trip.trip_number} has started. Open ${l.request.request_number} to see when the car reaches you.`,
+        message: `Trip ${trip.trip_number} has started. Open request ${l.request.request_number} to see when the car reaches you.`,
         type: 'info',
         related_request_id: l.request_id,
     })));
@@ -935,7 +935,7 @@ router.post('/:id/stops/:stopId/pickup', handle(async (req, res) => {
     await notify([{
         user_id: leg.request.user_id,
         title: leg.leg === 'return' ? 'Return Journey Started' : 'Your Trip Has Started',
-        message: `You have been picked up (${leg.request.request_number}, ${trip.trip_number}).`,
+        message: `You have been picked up (request ${leg.request.request_number}, trip ${trip.trip_number}).`,
         type: 'info',
         related_request_id: leg.request_id,
     }]);
@@ -966,14 +966,14 @@ router.post('/:id/stops/:stopId/no-show', handle(async (req, res) => {
         {
             user_id: leg.request.user_id,
             title: 'Passenger Marked Absent',
-            message: `The driver of ${trip.trip_number} did not find the passenger at the ${leg.leg === 'return' ? 'return ' : ''}pickup for ${leg.request.request_number} and marked them absent${leg.leg === 'out' ? ', so the request was cancelled' : ''}. Contact the Transport Office if this is wrong.`,
+            message: `The driver of trip ${trip.trip_number} did not find the passenger at the ${leg.leg === 'return' ? 'return ' : ''}pickup for request ${leg.request.request_number} and marked them absent${leg.leg === 'out' ? ', so the request was cancelled' : ''}. Contact the Transport Office if this is wrong.`,
             type: 'info',
             related_request_id: leg.request_id,
         },
         ...admins.map((id) => ({
             user_id: id,
             title: 'Passenger Absent',
-            message: `The passenger of ${leg.request.request_number} was absent at the ${leg.leg === 'return' ? 'return ' : ''}pickup on ${trip.trip_number}${leg.leg === 'out' ? ', so the request was cancelled' : ''}.${note ? ` Driver's note: "${note}"` : ''}`,
+            message: `The passenger of request ${leg.request.request_number} was absent at the ${leg.leg === 'return' ? 'return ' : ''}pickup on trip ${trip.trip_number}${leg.leg === 'out' ? ', so the request was cancelled' : ''}.${note ? ` Driver's note: "${note}"` : ''}`,
             type: 'info',
             related_request_id: leg.request_id,
         })),
@@ -1038,7 +1038,7 @@ router.post('/:id/finish', upload.single('photo'), handle(async (req, res) => {
     const live = trip.legs.filter((l) => l.status !== 'cancelled');
     const pending = live.filter((l) => ['planned', 'aboard'].includes(l.status));
     if (pending.length) {
-        return fail(res, 409, `Finish every stop first: ${pending.map((l) => `${l.request.request_number} ${l.status === 'aboard' ? 'drop' : 'pickup'}`).join(', ')}`);
+        return fail(res, 409, `Finish every stop first: ${pending.map((l) => `request ${l.request.request_number} ${l.status === 'aboard' ? 'drop' : 'pickup'}`).join(', ')}`);
     }
     const closing = readNumber(req.body?.closing_meter);
     if (closing === null) return fail(res, 400, 'Please enter the closing meter reading');
@@ -1074,7 +1074,7 @@ router.post('/:id/finish', upload.single('photo'), handle(async (req, res) => {
     closed.forEach((id) => realtime.emitTripState(id, 'ended', 'travel_completed'));
     res.json({
         success: true,
-        message: `${trip.trip_number} finished. ${closed.length} request${closed.length === 1 ? '' : 's'} sent to the requester${closed.length === 1 ? '' : 's'} to confirm.`,
+        message: `Trip ${trip.trip_number} finished. ${closed.length} request${closed.length === 1 ? '' : 's'} sent to the requester${closed.length === 1 ? '' : 's'} to confirm.`,
         trip: data,
     });
 }));
@@ -1167,8 +1167,8 @@ router.post(['/pickup-status', '/return-status'], handle(async (req, res) => {
     // Tapped early, or the drop was not marked: the driver must not come for the return yet
     const early = leg === 'return' && out?.status === 'aboard';
     const text = status === 'ready'
-        ? `${request.request_number} is ready for the ${where}.${early ? ' Their outward journey is not marked as finished yet.' : ''}`
-        : `${request.request_number} will be about ${minutes} minutes late for the ${where}.`;
+        ? `Request ${request.request_number} is ready for the ${where}.${early ? ' Their outward journey is not marked as finished yet.' : ''}`
+        : `Request ${request.request_number} will be about ${minutes} minutes late for the ${where}.`;
     // Saved before anything is sent; a problem here must not stop the driver being told
     let history;
     try {
@@ -1179,12 +1179,12 @@ router.post(['/pickup-status', '/return-status'], handle(async (req, res) => {
         logger.error('Saving a pickup message failed:', err.message || err);
     }
 
-    const prefix = trip ? `${trip.trip_number}: ` : '';
+    const prefix = trip ? `Trip ${trip.trip_number}: ` : '';
     const message = `${prefix}${text}`;
     // Tapped again with nothing new to say: the driver has this message already
     const { data: last } = await db.from('notifications').select('message')
         .eq('user_id', driverUser).in('title', ['Passenger Ready', 'Passenger Running Late'])
-        .like('message', `${prefix}${request.request_number} %`)
+        .like('message', `${prefix}Request ${request.request_number} %`)
         .gte('created_at', new Date(Date.now() - REPEAT_MIN * 60000).toISOString())
         .order('created_at', { ascending: false }).limit(1).maybeSingle();
     if (last?.message === message) {
@@ -1201,7 +1201,7 @@ router.post(['/pickup-status', '/return-status'], handle(async (req, res) => {
         if (alertAdmin) {
             (await adminIds()).forEach((id) => rows.push({
                 user_id: id, title: leg === 'out' ? 'Shared Trip Running Late' : 'Shared Return Running Late', type: 'info', related_request_id: requestId,
-                message: `${text} ${others} other passenger journey${others === 1 ? '' : 's'} on ${trip.trip_number} may be held up. Open Vehicle Assignment to take them off and arrange separately if needed.`,
+                message: `${text} ${others} other passenger journey${others === 1 ? '' : 's'} on trip ${trip.trip_number} may be held up. Open Vehicle Assignment to take them off and arrange separately if needed.`,
             }));
         }
     }

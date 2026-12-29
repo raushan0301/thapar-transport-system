@@ -62,7 +62,7 @@ const JoinCarPicker = ({ date, time, pickup, destination, persons, shareOk, valu
           <label key={c.trip_id} className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer ${value === c.trip_id ? 'border-blue-500 bg-white' : 'border-gray-200 bg-white/60'}`}>
             <input type="radio" name="join_trip" className="mt-1" checked={value === c.trip_id} onChange={() => onChange(c.trip_id)} />
             <span className="text-sm">
-              <span className="font-semibold text-gray-900">Join {c.trip_number}</span>
+              <span className="font-semibold text-gray-900">Join trip {c.trip_number}</span>
               {c.vehicle_type && <span className="text-gray-500"> · {c.vehicle_type}</span>}
               <span className="flex flex-wrap gap-x-4 gap-y-1 mt-1 text-gray-600">
                 <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" />Leaves {c.start_time}, you are picked up around {IST_TIME(c.your_pickup_at)}</span>

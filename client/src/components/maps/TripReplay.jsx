@@ -202,7 +202,7 @@ const TripReplay = ({ requestId }) => {
           <div className="space-y-1">
             {measured.map((c) => (
               <p key={c.trip_number || 'trip'}>
-                {measured.length > 1 && <b>{c.trip_number}: </b>}
+                {measured.length > 1 && <b>Trip {c.trip_number}: </b>}
                 GPS distance <b>{Number(c.distance_km).toFixed(1)} km</b> · car meter <b>{c.meter_km ?? '—'} km</b>
                 {c.gap_minutes ? ` · ${c.gap_minutes} min with no signal` : ''}
                 {c.meter_mismatch === true && (c.meter_corrected

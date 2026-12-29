@@ -88,7 +88,7 @@ export const withTrips = async (requests) => {
         amount: r.total_amount == null ? null : round2(km * (Number(r.rate_per_km) || 0)),
         fuel: sum(expenses.filter((e) => e.kind === 'fuel'), (e) => e.litres),
         tolls: sum(expenses.filter((e) => e.kind !== 'fuel'), (e) => e.amount),
-        note: elsewhere.map((l) => `${l.trip.trip_number} is billed once, in ${countedIn.get(l.trip_id)}`).join('; '),
+        note: elsewhere.map((l) => `Trip ${l.trip.trip_number} is billed once, in request ${countedIn.get(l.trip_id)}`).join('; '),
       },
     };
   });

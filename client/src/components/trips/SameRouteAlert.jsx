@@ -42,11 +42,11 @@ const SameRouteAlert = ({ trips, request, hasReturn, tripType, onAdded, onReplan
   };
   const replan = async (t) => {
     const who = t.passengers.map((p) => p.requester || p.request_number).join(', ');
-    if (!window.confirm(`Cancel ${t.trip_number} and plan it again together with ${request.request_number}?\n\n${who} will wait for a vehicle until you finish the next window. They and the driver are told.`)) return;
+    if (!window.confirm(`Cancel trip ${t.trip_number} and plan it again together with request ${request.request_number}?\n\n${who} will wait for a vehicle until you finish the next window. They and the driver are told.`)) return;
     setBusy(t.trip_id);
     try {
       await cancelSharedTrip(t.trip_id, 'to share one vehicle with another request');
-      toast.success(`${t.trip_number} cancelled. Choose a vehicle for everyone.`);
+      toast.success(`Trip ${t.trip_number} cancelled. Choose a vehicle for everyone.`);
       onReplan(t);
     } catch (err) {
       toast.error(err.message);
@@ -66,7 +66,7 @@ const SameRouteAlert = ({ trips, request, hasReturn, tripType, onAdded, onReplan
         return (
           <div key={t.trip_id} className="text-sm text-gray-800 space-y-2">
             <p>
-              <b>{t.trip_number}</b> leaves at <b>{IST_TIME(`${t.trip_date}T${t.start_time}:00+05:30`)}</b>, {howFar(t.gap_minutes)}
+              <b>Trip {t.trip_number}</b> leaves at <b>{IST_TIME(`${t.trip_date}T${t.start_time}:00+05:30`)}</b>, {howFar(t.gap_minutes)}
               {t.vehicle ? `. ${t.vehicle.vehicle_number} (${t.vehicle.vehicle_type})` : ''}{t.driver ? `, driver ${t.driver}` : ''}.
               {' '}{count(t.seats_taken, 'seat')} taken, {free} free. With {t.passengers.map((p) => `${p.requester || ''} (${p.request_number})`.trim()).join(', ')}.
             </p>
@@ -74,13 +74,13 @@ const SameRouteAlert = ({ trips, request, hasReturn, tripType, onAdded, onReplan
               <p className="text-green-800 font-medium">{count(request.persons, 'person')} can join it: pickup around {IST_TIME(t.pickup_at)}. No second car is needed.</p>
             ) : (
               <p className="text-red-800 font-medium">
-                {why(t.problem, request.persons)}{t.can_add ? ` ${request.request_number} would be picked up around ${IST_TIME(t.pickup_at)}. Add it only if they agree.` : ''}
+                {why(t.problem, request.persons)}{t.can_add ? ` Request ${request.request_number} would be picked up around ${IST_TIME(t.pickup_at)}. Add it only if they agree.` : ''}
               </p>
             )}
             {refused.length > 0 && <p className="text-amber-800">{refused.join(', ')} did not agree to share the vehicle.</p>}
             {t.can_add && hasReturn && <p className="text-gray-600">Only the outward journey joins this trip. The return is arranged after that, on this page.</p>}
             <div className="flex flex-wrap gap-2">
-              {t.can_add && <Button variant="primary" size="sm" loading={busy === t.trip_id} disabled={!!busy} onClick={() => add(t)}>Add to {t.trip_number}{t.fits ? '' : ' anyway'}</Button>}
+              {t.can_add && <Button variant="primary" size="sm" loading={busy === t.trip_id} disabled={!!busy} onClick={() => add(t)}>Add to trip {t.trip_number}{t.fits ? '' : ' anyway'}</Button>}
               <Button variant={t.can_add ? 'secondary' : 'primary'} size="sm" disabled={!!busy} onClick={() => replan(t)}>Cancel it and plan both together</Button>
             </div>
           </div>

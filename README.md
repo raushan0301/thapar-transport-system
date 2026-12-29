@@ -64,6 +64,18 @@ flowchart LR
 - **Audit Logs:** who did what and when, for every request and for the Admin's changes, with search and filters
 - Both load every record, however many there are.
 
+## Request number and trip number
+
+| Number | What it is | When it is given |
+| --- | --- | --- |
+| `TR-2026-0089` | A **request**: what one person asked for | When the request is made |
+| `TP-2026-0009` | A **trip**: one journey of a car, from leaving the campus to coming back | When the Admin assigns the car |
+
+- One trip can carry several requests, and one request can have more than one trip, for example when the return is in another car or a trip was cancelled and planned again.
+- Each number is given once by the database. It is never changed and never used again. The count goes on in the new year, so `0089` alone is also enough to find a request.
+- To see everything about a number, search for it in Audit Logs. Both kinds work.
+- Trips from before 25 December 2026 have only a request number.
+
 ## How a trip is billed
 
 - The bill is the car meter distance of the whole trip × the rate per km.
@@ -175,7 +187,7 @@ Open http://localhost:3000.
 
 ## Database
 
-The changes are in `database/migrations`. The numbered files (`001` to `015`) are run in order, and each one says at the top what it does. The files without a number are older fixes.
+The changes are in `database/migrations`. The numbered files (`001` to `016`) are run in order, and each one says at the top what it does. The files without a number are older fixes.
 
 The first tables (such as `users`, `transport_requests` and `approvals`) were made directly in Supabase, so these files alone can't build an empty database. For a new copy, first take the structure from the existing one:
 

@@ -218,7 +218,7 @@ const LiveTripMap = ({ requestId, onStatusChange }) => {
     ? `Live tracking starts at ${trip.opens_at ? new Date(trip.opens_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'trip time'}`
     : state === 'expired' ? 'The driver did not start this trip'
     : absent ? 'The passenger was absent at the pickup' : arrived ? 'Journey finished' : carWaits ? 'The car is waiting for your return' : started ? 'Heading to destination' : 'Driver heading to pickup';
-  const sharedLine = shared && `${shared.trip_number} · ${shared.vehicle?.vehicle_number || ''} · ${shared.driver?.full_name || ''}${shared.others ? ` · shared with ${shared.others} other${shared.others === 1 ? '' : 's'}` : ''}`;
+  const sharedLine = shared && `Trip ${shared.trip_number} · ${shared.vehicle?.vehicle_number || ''} · ${shared.driver?.full_name || ''}${shared.others ? ` · shared with ${shared.others} other${shared.others === 1 ? '' : 's'}` : ''}`;
   // From the car to its next point: by road, or a rough estimate if the road service is down
   const toGo = route?.fromCar ? route : (routeFailed && last && target ? estimateRoute(last, target) : null);
   const about = toGo && toGo !== route ? 'about ' : '';

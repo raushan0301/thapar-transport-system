@@ -136,6 +136,7 @@ const RequestDetails = () => {
           <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={() => navigate(-1)} className="mb-4">Back</Button>
           <div className="flex items-center justify-between">
             <div>
+              <p className="text-sm font-medium text-gray-600">Request number</p>
               <h1 className="text-4xl font-bold text-gray-900 mb-2">{request.request_number}</h1>
               <div className="flex items-center space-x-3">
                 <StatusBadge status={request.current_status} />

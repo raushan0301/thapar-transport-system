@@ -35,7 +35,7 @@ const SharedTripsPanel = ({ data, onPlan, onChanged }) => {
   const joiners = data.open.filter((l) => l.join);
 
   const takeOff = async (trip, leg) => {
-    const reason = window.prompt(`Take ${leg.request?.request_number} off ${trip.trip_number}? Reason (optional):`, '');
+    const reason = window.prompt(`Take request ${leg.request?.request_number} off trip ${trip.trip_number}? Reason (optional):`, '');
     if (reason === null) return;
     setBusy(leg.id);
     try {
@@ -45,12 +45,12 @@ const SharedTripsPanel = ({ data, onPlan, onChanged }) => {
     } catch (err) { toast.error(err.message); } finally { setBusy(null); }
   };
   const cancel = async (trip) => {
-    const reason = window.prompt(`Cancel ${trip.trip_number}? Every passenger goes back to waiting for a vehicle. Reason:`, '');
+    const reason = window.prompt(`Cancel trip ${trip.trip_number}? Every passenger goes back to waiting for a vehicle. Reason:`, '');
     if (reason === null) return;
     setBusy(trip.id);
     try {
       await cancelSharedTrip(trip.id, reason);
-      toast.success(`${trip.trip_number} cancelled`);
+      toast.success(`Trip ${trip.trip_number} cancelled`);
       onChanged();
     } catch (err) { toast.error(err.message); } finally { setBusy(null); }
   };
@@ -74,11 +74,11 @@ const SharedTripsPanel = ({ data, onPlan, onChanged }) => {
                 <span className="text-gray-800">{l.requester}</span>
                 <span className="text-gray-600 flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{IST_DATE_TIME(l.at)}</span>
                 <span className="text-gray-500 truncate max-w-xs">→ {l.to?.address?.split(',')[0]}</span>
-                <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">wants to join {l.join.trip_number}</span>
+                <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">wants to join trip {l.join.trip_number}</span>
                 <div className="ml-auto flex flex-wrap items-center gap-2">
                   <TripTypeChoice small value={joinTypes[l.request_id] || 'official'} label={`Trip type for ${l.request_number}`}
                     onChange={(type) => setJoinTypes((t) => ({ ...t, [l.request_id]: type }))} />
-                  <Button variant="primary" size="sm" loading={busy === l.key} disabled={!!busy} onClick={() => addToTrip(l)}>{busy === l.key ? 'Adding… re-planning the stops' : `Add to ${l.join.trip_number}`}</Button>
+                  <Button variant="primary" size="sm" loading={busy === l.key} disabled={!!busy} onClick={() => addToTrip(l)}>{busy === l.key ? 'Adding… re-planning the stops' : `Add to trip ${l.join.trip_number}`}</Button>
                 </div>
               </div>
             ))}
@@ -142,7 +142,7 @@ const SharedTripsPanel = ({ data, onPlan, onChanged }) => {
               return (
                 <div key={t.id} className="rounded-lg border border-gray-200 p-4">
                   <div className="flex flex-wrap items-center gap-3 mb-2">
-                    <span className="font-bold text-gray-900">{t.trip_number}</span>
+                    <span className="font-bold text-gray-900">Trip {t.trip_number}</span>
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${st.cls}`}>{st.label}</span>
                     <span className="text-sm text-gray-700">{t.vehicle?.vehicle_number} · {t.driver?.full_name}</span>
                     <span className="text-sm text-gray-500">{t.trip_date?.split('-').reverse().join('/')} {t.start_time?.slice(0, 5)}</span>
@@ -163,7 +163,7 @@ const SharedTripsPanel = ({ data, onPlan, onChanged }) => {
                           <span className="w-5 text-right text-xs text-gray-500">{i + 1}.</span>
                           <Icon className={`w-3.5 h-3.5 ${s.kind === 'pickup' ? 'text-green-600' : 'text-red-600'}`} />
                           <span>{s.kind === 'pickup' ? 'Pick up' : 'Drop'} {leg?.request?.user?.full_name}</span>
-                          <span className="text-gray-500">({leg?.request?.request_number} {LEG_LABEL[leg?.leg]?.toLowerCase()})</span>
+                          <span className="text-gray-500">(request {leg?.request?.request_number}, {LEG_LABEL[leg?.leg]?.toLowerCase()})</span>
                           <span className="text-gray-500 truncate max-w-xs">{s.address?.split(',')[0]}</span>
                           <span className="text-xs text-gray-500">
                             {leg?.status === 'no_show' && s.kind === 'drop' ? 'not needed' : `${IST_TIME(s.done_at || s.planned_at)}${s.done_at && leg?.status !== 'no_show' ? ' done' : ''}`}

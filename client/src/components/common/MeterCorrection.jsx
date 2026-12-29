@@ -65,7 +65,7 @@ const MeterCorrection = ({ car, rate }) => {
   }
   return (
     <div className="border border-gray-200 bg-gray-50 rounded-lg p-4 space-y-3">
-      <p className="text-sm font-semibold text-gray-900">Correct the meter reading of {car.trip_number}</p>
+      <p className="text-sm font-semibold text-gray-900">Correct the meter reading of trip {car.trip_number}</p>
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
           <span className={label}>Opening (km)</span>

@@ -108,7 +108,7 @@ const DriverTripModal = ({ trip, onClose, onChanged }) => {
         <div className="p-5 flex items-center justify-between bg-gradient-to-r from-blue-600 to-indigo-700 rounded-t-3xl">
           <div>
             <h2 className="text-lg font-bold text-white">{started ? 'Trip in Progress' : 'Start Trip'}</h2>
-            <p className="text-[11px] text-blue-100 font-bold">{trip.request_number} · {trip.place_of_visit}</p>
+            <p className="text-[11px] text-blue-100 font-bold">Request {trip.request_number} · {trip.place_of_visit}</p>
             {guest && <p className="text-sm text-white font-bold mt-0.5">Guest: {guest.name}</p>}
           </div>
           <button onClick={onClose} className="p-2 bg-white/10 hover:bg-white/20 rounded-xl text-white"><X className="w-5 h-5" /></button>

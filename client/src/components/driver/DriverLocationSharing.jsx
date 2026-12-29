@@ -10,6 +10,7 @@ import {
 } from '../../services/driverDevice';
 import useDeviceSetup from '../../utils/useDeviceSetup';
 import { onTripChanged } from '../../utils/tripEvents';
+import { namedNumber } from '../../utils/helpers';
 
 /**
  * Shares the driver's location while a trip's tracking window is open
@@ -281,7 +282,7 @@ const DriverLocationSharing = () => {
       <div className={`max-w-xl mx-auto rounded-2xl shadow-2xl px-4 py-3 flex items-center gap-3 pointer-events-auto ${problem ? 'bg-amber-500 text-white' : 'bg-gray-900 text-white'}`}>
         <Icon className={`w-5 h-5 shrink-0 ${problem ? '' : 'animate-pulse text-green-400'}`} />
         <div className="text-sm min-w-0">
-          <p className="font-bold text-white">{problem?.message || `Location is ON · ${trip.request_number}`}</p>
+          <p className="font-bold text-white">{problem?.message || `Location is ON · ${namedNumber(trip.request_number)}`}</p>
           {!native && <p className="text-xs opacity-80">Keep this page open and the screen on during the trip.</p>}
         </div>
       </div>

@@ -113,11 +113,11 @@ export const buildEvents = ({ requests, approvals, trips, logs, vehicles }) => {
     const car = t.vehicle?.vehicle_number ? ` with ${t.vehicle.vehicle_number}` : '';
     const travellers = t.legs.filter((l) => l.status !== 'cancelled');
     [...new Set(travellers.map((l) => l.request_id))].forEach((id) => {
-      add('trip_started', `${t.id}-${id}`, t.started_at, id, { ...driver, detail: `${t.trip_number} left${car}, meter ${t.opening_meter} km` });
-      add('trip_finished', `${t.id}-${id}`, t.ended_at, id, { ...driver, detail: `${t.trip_number} finished, meter ${t.closing_meter} km: ${t.meter_km} km driven` });
+      add('trip_started', `${t.id}-${id}`, t.started_at, id, { ...driver, detail: `Trip ${t.trip_number} left${car}, meter ${t.opening_meter} km` });
+      add('trip_finished', `${t.id}-${id}`, t.ended_at, id, { ...driver, detail: `Trip ${t.trip_number} finished, meter ${t.closing_meter} km: ${t.meter_km} km driven` });
     });
     travellers.forEach((l) => {
-      const note = `${t.trip_number}, ${LEG[l.leg]} journey`;
+      const note = `Trip ${t.trip_number}, ${LEG[l.leg]} journey`;
       add('picked_up', l.id, l.picked_up_at, l.request_id, { ...driver, detail: note });
       add('dropped', l.id, l.dropped_at, l.request_id, { ...driver, detail: note });
       if (l.status === 'no_show') {
@@ -129,7 +129,7 @@ export const buildEvents = ({ requests, approvals, trips, logs, vehicles }) => {
     // Cancelled before the office's reason was kept
     if (t.status === 'cancelled' && !cancelLog.has(t.id)) {
       [...new Set(t.legs.map((l) => l.request_id))].forEach((id) => add('trip_cancelled', `${t.id}-${id}`, t.updated_at, id, {
-        actor: 'Transport Office', role: 'admin', tripNumber: t.trip_number, detail: `${t.trip_number} cancelled before it started`,
+        actor: 'Transport Office', role: 'admin', tripNumber: t.trip_number, detail: `Trip ${t.trip_number} cancelled before it started`,
       }));
     }
   });
@@ -138,8 +138,8 @@ export const buildEvents = ({ requests, approvals, trips, logs, vehicles }) => {
   logs.forEach((l) => {
     const m = l.metadata || {};
     const each = (type, more) => (m.request_ids || []).forEach((id) => add(type, `${l.id}-${id}`, l.created_at, id, { tripNumber: m.trip_number, ...more(id) }));
-    if (l.action === 'trip_cancelled') each('trip_cancelled', () => ({ actor: m.by, role: 'admin', detail: `${m.trip_number} cancelled before it started${m.reason ? `. Reason:${quoted(m.reason)}` : ''}` }));
-    if (l.action === 'taken_off_trip') each('taken_off_trip', () => ({ actor: m.by, role: 'admin', detail: `Taken off ${m.trip_number} (${LEG[m.leg] || 'journey'})${m.reason ? `. Reason:${quoted(m.reason)}` : ''}` }));
+    if (l.action === 'trip_cancelled') each('trip_cancelled', () => ({ actor: m.by, role: 'admin', detail: `Trip ${m.trip_number} cancelled before it started${m.reason ? `. Reason:${quoted(m.reason)}` : ''}` }));
+    if (l.action === 'taken_off_trip') each('taken_off_trip', () => ({ actor: m.by, role: 'admin', detail: `Taken off trip ${m.trip_number} (${LEG[m.leg] || 'journey'})${m.reason ? `. Reason:${quoted(m.reason)}` : ''}` }));
     if (l.action === 'problem_reported') {
       each('problem_reported', (id) => ({ actor: requestById.get(id)?.user?.full_name, role: requestById.get(id)?.user?.role || 'user', detail: m.note }));
     }
@@ -155,7 +155,7 @@ export const buildEvents = ({ requests, approvals, trips, logs, vehicles }) => {
       const billed = (b) => `${b.km} km${b.amount != null ? ` (₹${b.amount})` : ''}`;
       each('meter_corrected', (id) => {
         const bill = (m.bills || []).find((b) => b.request_id === id);
-        return { actor: m.by, role: 'admin', detail: `Car meter of ${m.trip_number} changed from ${reading(m.from)} to ${reading(m.to)} km.${bill ? ` Bill changed from ${billed(bill.from)} to ${billed(bill.to)}.` : ''} Reason:${quoted(m.reason)}` };
+        return { actor: m.by, role: 'admin', detail: `Car meter of trip ${m.trip_number} changed from ${reading(m.from)} to ${reading(m.to)} km.${bill ? ` Bill changed from ${billed(bill.from)} to ${billed(bill.to)}.` : ''} Reason:${quoted(m.reason)}` };
       });
     }
     if (l.action === 'admin_change') add('admin_change', l.id, l.created_at, null, { actor: m.by, role: 'admin', detail: changeText(m) });

@@ -79,7 +79,7 @@ const TripPlanModal = ({ initialKeys, initialTypes = {}, open, sameRoute = {}, v
         legs: keys, order: order || undefined, vehicleId, driverId,
         tripTypes: Object.fromEntries(outwards.map((l) => [l.request_id, tripTypes[l.request_id] || 'official'])),
       });
-      toast.success(`Vehicle assigned: ${res.trip.trip_number}`);
+      toast.success(`Vehicle assigned on trip ${res.trip.trip_number}`);
       (res.notes || []).forEach((n) => toast(n, { icon: '⚠️' }));
       onCreated();
     } catch (err) {

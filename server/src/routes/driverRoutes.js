@@ -187,7 +187,7 @@ router.post('/start-trip', upload.single('photo'), async (req, res) => {
 
         realtime.emitTripState(data.id, 'on_trip', 'in_progress');
         await tellRequester(data, 'Your Trip Has Started',
-            `Your driver has started the trip to ${data.place_of_visit} (${data.request_number}).`);
+            `Your driver has started the trip to ${data.place_of_visit} (request ${data.request_number}).`);
         res.json({ success: true, message: 'Trip started', trip: data });
     } catch (err) {
         res.status(err.statusCode || 500).json({ success: false, message: err.message });

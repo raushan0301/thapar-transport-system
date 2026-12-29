@@ -45,13 +45,13 @@ const tickSharedTrips = async (now) => {
                     t.driver?.user_id && {
                         user_id: t.driver.user_id,
                         title: 'Trip Starting Soon: Location Sharing On',
-                        message: `${t.trip_number} starts at ${time} with ${waiting.length} pickup${waiting.length === 1 ? '' : 's'}. Your location is now shared with the passengers.`,
+                        message: `Trip ${t.trip_number} starts at ${time} with ${waiting.length} pickup${waiting.length === 1 ? '' : 's'}. Your location is now shared with the passengers.`,
                         type: 'info',
                     },
                     ...oneLegPerRequest(waiting).map((l) => ({
                         user_id: l.request.user_id,
                         title: 'Your Car Is Coming Soon',
-                        message: `${l.request.request_number} is on ${t.trip_number}, starting ${time}. Open the request to watch the car.`,
+                        message: `Your request ${l.request.request_number} is on trip ${t.trip_number}, starting ${time}. Open the request to watch the car.`,
                         type: 'info',
                         related_request_id: l.request_id,
                     })),
@@ -110,14 +110,14 @@ const tick = async () => {
                 t.driver?.user_id && {
                     user_id: t.driver.user_id,
                     title: 'Trip Starting Soon: Location Sharing On',
-                    message: `Your trip ${t.request_number} to ${t.place_of_visit} is at ${time}. Your location is now shared with the requester. Head to the pickup point.`,
+                    message: `Your trip to ${t.place_of_visit} (request ${t.request_number}) is at ${time}. Your location is now shared with the requester. Head to the pickup point.`,
                     type: 'info',
                     related_request_id: t.id,
                 },
                 {
                     user_id: t.user_id,
                     title: 'Your Driver Is On the Way Soon',
-                    message: `Your trip ${t.request_number} is at ${time}. Open the request to watch your driver coming.`,
+                    message: `Your trip (request ${t.request_number}) is at ${time}. Open the request to watch your driver coming.`,
                     type: 'info',
                     related_request_id: t.id,
                 },

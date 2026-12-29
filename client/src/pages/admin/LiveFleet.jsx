@@ -10,6 +10,7 @@ import {
   fetchFleet, deleteGpsHistory, STATE_INFO, timeAgo,
 } from '../../services/trackingApi';
 import { connectLive, releaseLive } from '../../services/liveSocket';
+import { namedNumber } from '../../utils/helpers';
 
 const FILTERS = [
   { key: 'all', label: 'All' },
@@ -222,7 +223,7 @@ const LiveFleet = () => {
                       <button type="button" onClick={() => choose(t)}
                         className={`w-full text-left p-4 hover:bg-gray-50 ${selected === t.request_id ? 'bg-blue-50' : ''}`}>
                         <div className="flex items-center justify-between gap-2">
-                          <p className="font-bold text-gray-900 text-sm">{t.request_number}</p>
+                          <p className="font-bold text-gray-900 text-sm">{namedNumber(t.request_number)}</p>
                           <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${info.bg}`}>{info.label}</span>
                         </div>
                         <p className="text-sm text-gray-700 truncate mt-1">{t.place_of_visit}</p>
@@ -239,7 +240,7 @@ const LiveFleet = () => {
                             {t.shared ? (
                               <ul className="space-y-0.5">
                                 {t.passengers.map((p, i) => (
-                                  <li key={i}><b>{p.name || '—'}</b> · {p.request_number} · {p.leg === 'return' ? 'return' : 'outward'} · {p.status.replace('_', ' ')}</li>
+                                  <li key={i}><b>{p.name || '—'}</b> · request {p.request_number} · {p.leg === 'return' ? 'return' : 'outward'} · {p.status.replace('_', ' ')}</li>
                                 ))}
                               </ul>
                             ) : (

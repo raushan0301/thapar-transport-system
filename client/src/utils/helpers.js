@@ -62,6 +62,12 @@ export const formatTime = (time) => {
   return `${displayHour}:${minutes} ${ampm}`;
 };
 
+/**
+ * "Request TR-2026-0089" or "Trip TP-2026-0009". The two look alike, so where a number may be
+ * either one, always say which it is.
+ */
+export const namedNumber = (number) => (number ? `${number.startsWith('TP-') ? 'Trip' : 'Request'} ${number}` : '—');
+
 // Format currency
 export const formatCurrency = (amount) => {
   if (!amount) return '₹0.00';

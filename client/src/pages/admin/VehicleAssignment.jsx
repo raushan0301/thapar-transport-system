@@ -414,7 +414,7 @@ const VehicleAssignment = () => {
                         {req.share_ok === false && <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-amber-100 text-amber-800">No sharing</span>}
                         {openData?.same_route?.[`${req.id}:out`]?.map((t) => (
                           <span key={t.trip_id} className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-red-100 text-red-800 inline-flex items-center gap-1 whitespace-nowrap">
-                            <AlertTriangle className="w-3 h-3 shrink-0" />Same route as {t.trip_number}
+                            <AlertTriangle className="w-3 h-3 shrink-0" />Same route as trip {t.trip_number}
                           </span>
                         ))}
                       </div>
