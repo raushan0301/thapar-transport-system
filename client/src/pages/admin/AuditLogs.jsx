@@ -1,33 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Activity, AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Clock, Download, Filter, GitCommitHorizontal,
-  Info, LayoutList, List, MapPin, Printer, RefreshCcw, Search, Settings, Timer, Truck, XCircle,
+  Info, LayoutList, List, MapPin, Printer, RefreshCcw, Search, Settings, Truck, XCircle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Loader from '../../components/common/Loader';
 import { StatusBadge } from '../../components/common/Badge';
+import { By, EventBadge, EventRows, Took, clock, dateTime, nameOf } from '../../components/common/AuditEvent';
 import { EVENT_TYPES, loadAudit } from '../../utils/auditEvents';
 import { printTable, saveExcel } from '../../utils/exportFile';
-
-const IST = { timeZone: 'Asia/Kolkata' };
-const clock = (at) => new Date(at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true, ...IST });
-const dateTime = (at) => `${new Date(at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', ...IST })}, ${clock(at)}`;
-
-const COLOURS = {
-  blue: 'bg-blue-100 text-blue-800', green: 'bg-green-100 text-green-800', red: 'bg-red-100 text-red-800', teal: 'bg-teal-100 text-teal-800',
-  amber: 'bg-amber-100 text-amber-900', indigo: 'bg-indigo-100 text-indigo-800', purple: 'bg-purple-100 text-purple-800', gray: 'bg-gray-200 text-gray-800',
-};
-const nameOf = (type) => EVENT_TYPES[type]?.[0] || type.replace(/_/g, ' ');
-const EventBadge = ({ type }) => (
-  <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${COLOURS[EVENT_TYPES[type]?.[1]] || COLOURS.gray}`}>{nameOf(type)}</span>
-);
-const Took = ({ event }) => (event.took ? (
-  <span className="inline-flex items-center gap-1 bg-amber-50 text-amber-800 text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap" title="Time since the step before">
-    <Timer className="w-3 h-3" />{event.took}
-  </span>
-) : null);
-const By = ({ event }) => <><strong>{event.actor || '—'}</strong><span className="capitalize text-gray-500 text-xs"> ({event.role})</span></>;
 
 const VIEWS = {
   grouped: { label: 'Grouped', icon: LayoutList, about: 'One card for each request, with where it stands now. Open it to follow the request step by step, from the first submission to the end.' },
@@ -242,18 +225,10 @@ const AuditLogs = () => {
                       {g.request && <span className="shrink-0"><StatusBadge status={g.request.current_status} /></span>}
                     </button>
                     {open.has(g.key) && (
-                      <ol className="border-t border-gray-100 bg-gray-50 p-4 space-y-2">
-                        {g.events.map((e) => (
-                          <li key={e.id} className="bg-white rounded-lg border border-gray-200 p-3 flex flex-wrap items-start gap-3">
-                            <EventBadge type={e.type} />
-                            <div className="flex-1 min-w-[12rem] text-sm text-gray-800">
-                              <By event={e} /> <Took event={e} />
-                              {e.detail && <p className="text-xs text-gray-600 mt-0.5 break-words">{e.detail}</p>}
-                            </div>
-                            <span className="text-xs text-gray-600 whitespace-nowrap">{dateTime(e.at)}</span>
-                          </li>
-                        ))}
-                      </ol>
+                      <div className="border-t border-gray-100 bg-gray-50 p-4">
+                        <EventRows events={g.events} />
+                        {g.request && <Link to={`/admin/find?number=${g.request.request_number}`} className="mt-3 inline-block text-sm font-semibold text-blue-600 hover:underline">See everything about {g.request.request_number}</Link>}
+                      </div>
                     )}
                   </div>
                 ))}

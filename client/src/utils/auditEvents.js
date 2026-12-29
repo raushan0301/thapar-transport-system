@@ -18,6 +18,7 @@ export const EVENT_TYPES = {
   admin_vehicle_assigned: ['Vehicle Assigned', 'teal'],
   taken_off_trip: ['Taken Off Trip', 'amber'],
   trip_cancelled: ['Trip Cancelled', 'red'],
+  request_cancelled: ['Request Cancelled', 'red'],
   driver_told: ['Message to Driver', 'gray'],
   trip_started: ['Trip Started', 'indigo'],
   picked_up: ['Picked Up', 'indigo'],
@@ -29,6 +30,7 @@ export const EVENT_TYPES = {
   admin_travel_completed: ['Completed by Admin', 'green'],
   meter_corrected: ['Meter Corrected', 'amber'],
   admin_change: ['Settings Changed', 'purple'],
+  backup: ['Backup', 'purple'],
 };
 
 // The steps a request waits for; the time each took is counted from the one before
@@ -138,7 +140,8 @@ export const buildEvents = ({ requests, approvals, trips, logs, vehicles }) => {
   logs.forEach((l) => {
     const m = l.metadata || {};
     const each = (type, more) => (m.request_ids || []).forEach((id) => add(type, `${l.id}-${id}`, l.created_at, id, { tripNumber: m.trip_number, ...more(id) }));
-    if (l.action === 'trip_cancelled') each('trip_cancelled', () => ({ actor: m.by, role: 'admin', detail: `Trip ${m.trip_number} cancelled before it started${m.reason ? `. Reason:${quoted(m.reason)}` : ''}` }));
+    if (l.action === 'trip_cancelled') each('trip_cancelled', () => ({ actor: m.by, role: m.role || 'admin', detail: `Trip ${m.trip_number} cancelled before it started${m.reason ? `. Reason:${quoted(m.reason)}` : ''}` }));
+    if (l.action === 'request_cancelled') each('request_cancelled', () => ({ actor: m.by, role: m.role, detail: `Reason:${quoted(m.reason)}` }));
     if (l.action === 'taken_off_trip') each('taken_off_trip', () => ({ actor: m.by, role: 'admin', detail: `Taken off trip ${m.trip_number} (${LEG[m.leg] || 'journey'})${m.reason ? `. Reason:${quoted(m.reason)}` : ''}` }));
     if (l.action === 'problem_reported') {
       each('problem_reported', (id) => ({ actor: requestById.get(id)?.user?.full_name, role: requestById.get(id)?.user?.role || 'user', detail: m.note }));
@@ -158,6 +161,7 @@ export const buildEvents = ({ requests, approvals, trips, logs, vehicles }) => {
         return { actor: m.by, role: 'admin', detail: `Car meter of trip ${m.trip_number} changed from ${reading(m.from)} to ${reading(m.to)} km.${bill ? ` Bill changed from ${billed(bill.from)} to ${billed(bill.to)}.` : ''} Reason:${quoted(m.reason)}` };
       });
     }
+    if (l.action === 'backup') add('backup', l.id, l.created_at, null, { actor: m.by, role: 'admin', detail: `Backup ${m.name} ${m.what}` });
     if (l.action === 'admin_change') add('admin_change', l.id, l.created_at, null, { actor: m.by, role: 'admin', detail: changeText(m) });
   });
 

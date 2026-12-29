@@ -39,6 +39,7 @@ flowchart LR
 - Requests from a Head or an Admin start at the Registrar. The Registrar's own requests go straight to vehicle assignment.
 - A rejected request can be corrected and sent again. It then goes through the approvals from the start.
 - A request can be edited until the first person has approved it.
+- The requester or the Admin can cancel a request until the car sets off. It stays in the records with its number: requests and trips are never deleted.
 
 ## Features
 
@@ -61,6 +62,7 @@ flowchart LR
 **Records**
 - **Admin dashboard:** what needs action now, and the trips, km, bill, fuel and tolls of today or the last 30 days
 - **Export Data:** completed, approved, pending and all requests, and car trips, as an Excel file or a print, for any travel dates
+- **Find TR / TP:** everything about one request or trip on one page
 - **Audit Logs:** who did what and when, for every request and for the Admin's changes, with search and filters
 - Both load every record, however many there are.
 
@@ -73,7 +75,8 @@ flowchart LR
 
 - One trip can carry several requests, and one request can have more than one trip, for example when the return is in another car or a trip was cancelled and planned again.
 - Each number is given once by the database. It is never changed and never used again. The count goes on in the new year, so `0089` alone is also enough to find a request.
-- To see everything about a number, search for it in Audit Logs. Both kinds work.
+- Faculty and staff quote the TR number. Drivers and the office quote the TP number for anything about the car.
+- **Find TR / TP** in the Admin's menu shows everything about a number: who asked, approvals, car, driver, meter photos, bill, map and every change.
 - Trips from before 25 December 2026 have only a request number.
 
 ## How a trip is billed
@@ -187,7 +190,7 @@ Open http://localhost:3000.
 
 ## Database
 
-The changes are in `database/migrations`. The numbered files (`001` to `016`) are run in order, and each one says at the top what it does. The files without a number are older fixes.
+The changes are in `database/migrations`. The numbered files (`001` to `017`) are run in order, and each one says at the top what it does. The files without a number are older fixes.
 
 The first tables (such as `users`, `transport_requests` and `approvals`) were made directly in Supabase, so these files alone can't build an empty database. For a new copy, first take the structure from the existing one:
 
@@ -207,6 +210,22 @@ Main tables:
 | `vehicles`, `drivers`, `rate_settings` | Cars, drivers and rates |
 | `notifications`, `attachments`, `audit_logs` | Messages, uploaded files and the audit log |
 
+### Backups
+
+Supabase makes no backups on its free plan, so our server makes one itself: once a day, kept for 30 days in the private storage folder `backups`. On Render's free plan the server sleeps when nobody uses the system; the backup is then made when it wakes up.
+
+- The Admin finds them at the bottom of **Export Data**, with **Download** and **Back up now**. Keep a copy somewhere else from time to time: if the Supabase project is lost, the backups in it are lost too.
+- A backup holds every table except the GPS points. Passwords, and the photos and receipts on Cloudinary, are not in it.
+
+To put lost records back, turn a downloaded backup into SQL and run that in Supabase's SQL editor:
+
+```bash
+cd server
+node scripts/backup-to-sql.js TTMS_backup_2026-12-29.ndjson.gz > restore.sql
+```
+
+It only adds records that are missing and never changes one that is still there. For some tables only, add `--only=transport_requests,approvals`.
+
 ## API
 
 All addresses start with `/api/v1`. Everything except `/health`, `/public` and signing up needs a signed-in user.
@@ -216,11 +235,12 @@ All addresses start with `/api/v1`. Everything except `/health`, `/public` and s
 | `/public` | Totals on the home page |
 | `/users` | Creating and deleting accounts |
 | `/requests` | Confirming a trip or reporting a problem, approvals and expenses of a request |
-| `/trips` | Planning, starting, running and finishing trips |
+| `/trips` | Planning, starting, running and finishing trips, and cancelling a request |
 | `/driver` | Trips assigned to one request only |
 | `/tracking` | Location updates, live trips and the fleet map |
 | `/maps` | Place search and routes |
 | `/upload`, `/export`, `/analytics` | Files, PDF and Excel files, totals for the dashboards |
+| `/backups` | The daily backups (Admin only) |
 
 ## Security
 

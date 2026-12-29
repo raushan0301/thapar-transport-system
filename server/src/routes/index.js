@@ -12,6 +12,7 @@ const trackingRoutes = require('./trackingRoutes');
 const mapsRoutes = require('./mapsRoutes');
 const tripRoutes = require('./tripRoutes');
 const publicRoutes = require('./publicRoutes');
+const backupRoutes = require('./backupRoutes');
 
 // Health check
 router.get('/health', (req, res) => {
@@ -36,5 +37,6 @@ router.use('/requests', verifyToken, requestRoutes);
 router.use('/tracking', phoneKeyAuth, verifyToken, trackingRoutes); // the driver app's phone key works here only
 router.use('/maps', verifyToken, mapsRoutes);
 router.use('/trips', verifyToken, tripRoutes);
+router.use('/backups', verifyToken, backupRoutes);
 
 module.exports = router;

@@ -22,6 +22,11 @@ const PEOPLE = [
   { icon: Car, title: 'Drivers', text: 'See their assigned trips and log the details of each journey.' },
 ];
 
+const NUMBERS = [
+  { code: 'TR-2026-0089', title: 'Request number', text: 'What one person asked for. Faculty and staff quote this one.' },
+  { code: 'TP-2026-0009', title: 'Trip number', text: 'One journey of a car, which can carry several requests. Drivers and the office quote this one for anything about the car.' },
+];
+
 const AboutContent = () => (
   <div className="max-w-4xl space-y-12">
     <header>
@@ -68,6 +73,19 @@ const AboutContent = () => (
           </li>
         ))}
       </ul>
+    </section>
+
+    <section aria-labelledby="numbers-heading">
+      <h2 id="numbers-heading" className="text-xl font-semibold text-gray-900 mb-4">Which number to quote</h2>
+      <ul className="bg-white border border-gray-200 rounded-xl shadow-sm divide-y divide-gray-100">
+        {NUMBERS.map(({ code, title, text }) => (
+          <li key={code} className="px-6 py-4 sm:flex sm:gap-4">
+            <p className="sm:w-44 shrink-0"><span className="block font-medium text-gray-900">{title}</span><span className="font-mono text-sm text-blue-700">{code}</span></p>
+            <p className="text-gray-600">{text}</p>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-gray-600">A request or trip that is no longer needed is cancelled, never deleted, so its number can always be found again.</p>
     </section>
   </div>
 );

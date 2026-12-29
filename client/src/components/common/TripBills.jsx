@@ -72,7 +72,7 @@ const Bills = ({ expenses }) => (expenses?.length ? (
 const LEGS = { out: 'Outward', return: 'Return' };
 
 // One car trip: its photos and bills belong to the whole car
-const CarLog = ({ car, request }) => {
+export const CarLog = ({ car, request }) => {
   const { profile } = useAuth();
   // Once the Admin has gone over both readings, there is nothing left to warn about
   const checked = car.correction?.from.closing_meter != null;

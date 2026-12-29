@@ -36,6 +36,8 @@ export const finishSharedTrip = (tripId, { closingMeter, photo, remarks }) =>
     .then((d) => { tripChanged(); return d; });
 
 // ── Requester ──────────────────────────────────────────────────────────────
+// Until the car sets off; also for the Admin
+export const cancelRequest = (requestId, reason) => send('POST', `/trips/cancel-request/${requestId}`, { reason });
 // Planned shared cars a new journey could join (no names of others)
 export const fetchJoinableCars = ({ date, time, pickup, destination, persons }) => {
   const q = new URLSearchParams({

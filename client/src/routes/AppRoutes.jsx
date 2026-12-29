@@ -43,6 +43,7 @@ const VehicleManagement = lazyPage(() => import('../pages/admin/VehicleManagemen
 const UserManagement = lazyPage(() => import('../pages/admin/UserManagement'));
 const RateSettings = lazyPage(() => import('../pages/admin/RateSettings'));
 const ExportData = lazyPage(() => import('../pages/admin/ExportData'));
+const FindNumber = lazyPage(() => import('../pages/admin/FindNumber'));
 const AuditLogs = lazyPage(() => import('../pages/admin/AuditLogs'));
 const Departments = lazyPage(() => import('../pages/admin/Departments'));
 
@@ -347,6 +348,16 @@ const AppRoutes = () => {
           <PrivateRoute>
             <RoleRoute allowedRoles={[ROLES.ADMIN]}>
               <ExportData />
+            </RoleRoute>
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/admin/find"
+        element={
+          <PrivateRoute>
+            <RoleRoute allowedRoles={[ROLES.ADMIN]}>
+              <FindNumber />
             </RoleRoute>
           </PrivateRoute>
         }

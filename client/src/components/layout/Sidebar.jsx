@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   Radar,
+  Search,
   Home,
   FileText,
   Clock,
@@ -128,6 +129,7 @@ const Sidebar = ({ isOpen, onClose }) => {
         { name: 'My Requests', path: '/my-requests', icon: Clock },
         { name: 'Vehicle Assignment', path: '/admin/vehicle-assignment', icon: Car, badge: counts.vehicleAssignment },
         { name: 'Live Fleet', path: '/admin/live-fleet', icon: Radar },
+        { name: 'Find TR / TP', path: '/admin/find', icon: Search },
         { name: 'Vehicle Management', path: '/admin/vehicles', icon: Car },
         { name: 'User Management', path: '/admin/users', icon: Users },
         { name: 'Departments', path: '/admin/departments', icon: Building },

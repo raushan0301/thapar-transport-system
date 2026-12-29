@@ -129,6 +129,7 @@ const SharedTripCard = ({ trip, onChanged }) => {
             <div>
               <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">{trip.legs.length > 1 ? 'Shared trip' : 'Trip'}</p>
               <p className="font-mono font-black text-gray-900 text-sm">{trip.trip_number}</p>
+              <p className="text-xs text-gray-600">Quote this number when you call the office</p>
             </div>
           </div>
           <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${st.cls}`}>{st.label}</span>

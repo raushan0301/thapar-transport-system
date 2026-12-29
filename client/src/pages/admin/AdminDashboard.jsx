@@ -117,7 +117,10 @@ const Schedule = ({ trips, today }) => {
                 <span className="font-medium text-gray-900 break-words min-w-0">{t.places.join(', ')}</span>
                 <StatusBadge status={t.status} />
               </span>
-              <span className="block text-gray-600">{[t.number && `Trip ${t.number}`, t.car, t.driver].filter(Boolean).join(' · ') || 'No vehicle yet'}</span>
+              <span className="block text-gray-600">
+                {t.number && <Link to={`/admin/find?number=${t.number}`} className="text-blue-600 hover:underline">Trip {t.number}</Link>}
+                {t.number && (t.car || t.driver) ? ' · ' : ''}{[t.car, t.driver].filter(Boolean).join(' · ') || (t.number ? '' : 'No vehicle yet')}
+              </span>
               <span className="flex flex-wrap gap-x-3">
                 {t.requests.map((r) => (
                   <Link key={r.id} to={`/request/${r.id}`} className="text-blue-600 hover:underline">{r.request_number}{r.user?.full_name ? ` ${r.user.full_name}` : ''}</Link>

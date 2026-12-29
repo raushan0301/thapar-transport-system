@@ -7,13 +7,16 @@ import { SkeletonDetail } from '../../components/common/Skeleton';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
 import { formatDate, formatDateTime } from '../../utils/helpers';
-import { ArrowLeft, User, MapPin, Calendar, Users, Car, Info, Clock, CheckCircle2, Edit, FileText } from 'lucide-react';
+import { ArrowLeft, User, MapPin, Calendar, Users, Car, Info, Clock, CheckCircle2, Edit, FileText,
+  Search
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import RequestActions from '../../components/requests/RequestActions';
 import TripReview from '../../components/requests/TripReview';
 import TripProblemCard from '../../components/requests/TripProblemCard';
 import AssignVehicleCard from '../../components/requests/AssignVehicleCard';
 import JourneyCard from '../../components/requests/JourneyCard';
+import CancelRequest from '../../components/requests/CancelRequest';
 import TripOtpCard from '../../components/requests/TripOtpCard';
 import TripMapSection from '../../components/maps/TripMapSection';
 import api from '../../services/api';
@@ -134,9 +137,9 @@ const RequestDetails = () => {
         {/* Header */}
         <div className="mb-8 animate-slideDown">
           <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={() => navigate(-1)} className="mb-4">Back</Button>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <p className="text-sm font-medium text-gray-600">Request number</p>
+              <p className="text-sm font-medium text-gray-600">Request number{isOwner && '. Quote it when you contact the Transport Office'}</p>
               <h1 className="text-4xl font-bold text-gray-900 mb-2">{request.request_number}</h1>
               <div className="flex items-center space-x-3">
                 <StatusBadge status={request.current_status} />
@@ -146,7 +149,11 @@ const RequestDetails = () => {
                 )}
               </div>
             </div>
-            <div className="flex space-x-3">
+            <div className="flex flex-wrap gap-3">
+              {profile?.role === 'admin' && (
+                <Button variant="secondary" icon={Search} onClick={() => navigate(`/admin/find?number=${request.request_number}`)}>See everything</Button>
+              )}
+              <CancelRequest request={request} isOwner={isOwner} role={profile?.role} onDone={fetchRequestDetails} />
               {canEdit && (
                 <Button
                   variant="primary"

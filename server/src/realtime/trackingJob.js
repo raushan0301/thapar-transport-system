@@ -4,6 +4,7 @@
  *    location sharing has started and the requester that they can watch the driver coming
  *  - spots live-state changes ("Not sharing", "Signal lost", ...) and sends them to the
  *    maps over WebSockets
+ *  - makes the day's backup of the database, once
  *
  * On Render's free plan the server sleeps when idle, so this can miss a minute or two.
  * The driver app sets its own alarms as well, and the maps work out the state on load.
@@ -12,6 +13,7 @@ const { supabaseAdmin } = require('../config/database');
 const { isTrackingOpen, liveState, tripClock } = require('../services/trackingService');
 const { requestsInTrips, oneLegPerRequest } = require('../services/tripService');
 const { latestPoints } = require('../services/trackingStore');
+const backups = require('../services/backupService');
 const realtime = require('./socket');
 const logger = require('../utils/logger');
 
@@ -147,6 +149,7 @@ const tick = async () => {
     } finally {
         running = false;
     }
+    backups.daily(); // looks after itself, so that maps never wait for it
 };
 
 const start = () => {

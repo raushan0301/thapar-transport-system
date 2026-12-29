@@ -427,6 +427,83 @@ router.post('/:id/cancel', handle(async (req, res) => {
     res.json({ success: true, message: `Trip ${trip.trip_number} cancelled` });
 }));
 
+// ─── Cancelling a request ───────────────────────────────────────────────────
+
+/**
+ * POST /cancel-request/:requestId { reason }: the one who asked, or the Admin, until the car sets
+ * off. The request keeps its number and history. Its car is free again if nobody else is on the
+ * trip, and whoever has to act on it, or was going to drive, is told.
+ */
+const CAN_CANCEL = ['pending_head', 'pending_admin', 'pending_registrar', ...NEEDS_CAR, 'vehicle_assigned'];
+router.post('/cancel-request/:requestId', handle(async (req, res) => {
+    const { requestId } = req.params;
+    if (!UUID.test(requestId)) return fail(res, 404, 'Request not found');
+    const { data: request } = await db.from('transport_requests')
+        .select('id, request_number, user_id, head_id, current_status, place_of_visit, date_of_visit, vehicle_id, driver_id').eq('id', requestId).maybeSingle();
+    const own = request?.user_id === req.user.id;
+    if (!request || !(own || isAdmin(req))) return fail(res, 404, 'Request not found');
+    const reason = String(req.body?.reason || '').trim().slice(0, 200);
+    if (!reason) return fail(res, 400, 'Please write why it is cancelled');
+    if (!CAN_CANCEL.includes(request.current_status)) return fail(res, 409, 'This request can no longer be cancelled');
+
+    const { data: legs, error: legsError } = await db.from('trip_legs').select('id, trip_id, status').eq('request_id', requestId).neq('status', 'cancelled');
+    if (legsError) throw legsError;
+    const cars = (await Promise.all([...new Set(legs.map((l) => l.trip_id))].map(trips.loadTrip))).filter(Boolean);
+    if (legs.some((l) => l.status !== 'planned') || cars.some((t) => t.status !== 'planned')) {
+        return fail(res, 409, 'The car has already set off, so the request can no longer be cancelled. Please call the driver.');
+    }
+
+    // Only if nobody moved it on meanwhile. The database takes its journeys off their trips
+    const by = req.profile.full_name || (own ? 'Requester' : 'Admin');
+    const { data: done, error } = await db.from('transport_requests').update({
+        current_status: 'cancelled', join_trip_id: null, updated_at: new Date().toISOString(),
+        driver_remarks: `Cancelled by the ${own ? 'requester' : 'Transport Office'}: ${reason}`,
+    }).eq('id', requestId).eq('current_status', request.current_status).select('id').maybeSingle();
+    if (error) throw error;
+    if (!done) return fail(res, 409, 'This request has just changed. Refresh the page and try again');
+    await logEvent(db, 'request_cancelled', 'transport_request', requestId, { request_ids: [requestId], by, role: req.profile.role, reason });
+
+    const about = `Request ${request.request_number} to ${request.place_of_visit} on ${request.date_of_visit.split('-').reverse().join('/')}`;
+    const told = [];
+    for (const trip of cars) {
+        // eslint-disable-next-line no-await-in-loop
+        for (const leg of trip.legs.filter((l) => l.request_id === requestId && l.status === 'planned')) await removeLeg(trip, leg, req.user.id, reason, { tell: false });
+        const others = [...new Set(trip.legs.filter((l) => l.request_id !== requestId && l.status !== 'cancelled').map((l) => l.request_id))];
+        if (!others.length) {
+            // eslint-disable-next-line no-await-in-loop
+            await logEvent(db, 'trip_cancelled', 'trip', trip.id, { trip_number: trip.trip_number, request_ids: [requestId], by, role: req.profile.role, reason: `Request ${request.request_number} was cancelled` });
+            realtime.emitSharedState(trip.id, [requestId], 'ended', 'cancelled');
+        } else {
+            realtime.emitStops(trip.id, [requestId, ...others]);
+        }
+        if (trip.driver?.user_id) {
+            told.push({
+                user_id: trip.driver.user_id, type: 'info', title: others.length ? 'Passenger Cancelled' : 'Trip Cancelled',
+                message: others.length
+                    ? `Trip ${trip.trip_number}: request ${request.request_number} was cancelled. Open My Trips for the new stop list.`
+                    : `Trip ${trip.trip_number} is cancelled, because request ${request.request_number} was cancelled.`,
+            });
+        }
+    }
+    // An older assignment: the car was given to the request itself
+    if (!cars.length && request.current_status === 'vehicle_assigned') {
+        await trips.freeIfIdle(request.vehicle_id, request.driver_id);
+        const { data: driver } = request.driver_id ? await db.from('drivers').select('user_id').eq('id', request.driver_id).maybeSingle() : { data: null };
+        if (driver?.user_id) told.push({ user_id: driver.user_id, type: 'info', title: 'Trip Cancelled', message: `${about} was cancelled.`, related_request_id: requestId });
+    }
+
+    let waiting = [];
+    if (request.current_status === 'pending_head') waiting = [request.head_id];
+    else if (request.current_status === 'pending_registrar') waiting = ((await db.from('users').select('id').eq('role', 'registrar')).data || []).map((u) => u.id);
+    else waiting = await adminIds();
+    [...new Set(own ? waiting : [...waiting, request.user_id])].filter((id) => id && id !== req.user.id).forEach((id) => told.push({
+        user_id: id, type: 'info', title: 'Request Cancelled', related_request_id: requestId,
+        message: `${about} was cancelled by ${own ? by : 'the Transport Office'}: "${reason}".`,
+    }));
+    await notify(told);
+    res.json({ success: true, message: `Request ${request.request_number} is cancelled` });
+}));
+
 // The meter as the driver left it cannot be changed by anyone but the Admin, and every change
 // keeps the reading it replaced. While the car is out only the opening reading exists.
 // The bills of its requests follow the new reading: they always use the meter's distance.

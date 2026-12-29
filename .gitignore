@@ -12,6 +12,10 @@ server/node_modules/
 client/.env
 server/.env
 
+# Backups hold everybody's data
+*.ndjson.gz
+restore*.sql
+
 # Build files
 client/build/
 client/dist/

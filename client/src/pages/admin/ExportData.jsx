@@ -3,6 +3,7 @@ import { AlertCircle, Calendar, Car, CheckCircle2, Clock, Download, FileText, Pr
 import toast from 'react-hot-toast';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Loader from '../../components/common/Loader';
+import BackupCard from '../../components/common/BackupCard';
 import { StatusBadge } from '../../components/common/Badge';
 import { supabase } from '../../services/supabase';
 import { saveExcel, printTable, showValue } from '../../utils/exportFile';
@@ -253,6 +254,8 @@ const ExportData = () => {
               )}
             </div>
           )}
+
+          <BackupCard />
         </div>
       </DashboardLayout>
     </div>
