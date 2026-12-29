@@ -45,6 +45,8 @@ const between = (from, to) => {
   if (days) return `${days}d ${hours % 24}h`;
   return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
 };
+// Until then the Admin closed every finished trip; since then the requester confirms it
+const REQUESTER_CONFIRMS_SINCE = Date.parse('2026-12-21T16:20:39Z');
 const quoted = (text) => (text ? ` "${text}"` : '');
 const LEG = { out: 'outward', return: 'return' };
 
@@ -97,7 +99,9 @@ export const buildEvents = ({ requests, approvals, trips, logs, vehicles }) => {
     if (r.trip_started_at && !onTrip.has(r.id)) add('trip_started', r.id, r.trip_started_at, r.id, { actor: r.driver_name, role: 'driver', detail: 'The driver started the trip with the OTP' });
     const byAdmin = (approvalsOf.get(r.id) || []).some((a) => a.action === 'travel_completed');
     if (r.current_status === 'completed' && !byAdmin) {
-      add('confirmed', r.id, r.completed_at, r.id, { ...mine, detail: `Trip confirmed: ${r.total_distance ?? 0} km${r.total_amount != null ? `, ₹${r.total_amount}` : ''}` });
+      const bill = `${r.total_distance ?? 0} km${r.total_amount != null ? `, ₹${r.total_amount}` : ''}`;
+      if (new Date(r.completed_at) >= REQUESTER_CONFIRMS_SINCE) add('confirmed', r.id, r.completed_at, r.id, { ...mine, detail: `Trip confirmed: ${bill}` });
+      else add('admin_travel_completed', r.id, r.completed_at, r.id, { actor: 'Transport Office', role: 'admin', detail: `Trip completed: ${bill}. Which Admin did it was not kept.` });
     }
   });
 

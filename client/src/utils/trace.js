@@ -43,20 +43,21 @@ const eventsOf = async (requests, trips) => {
   return { vehicles, events: buildEvents({ requests, approvals, trips, logs, vehicles }).reverse() }; // oldest first
 };
 
-/** A request with its trips (also cancelled ones), and what the driver recorded. */
+/** A request with its trips (also cancelled ones). */
 const traceRequest = async (id) => {
-  const [request, legs, log] = await Promise.all([
+  const [request, legs] = await Promise.all([
     take(supabase.from('transport_requests').select(REQUEST).eq('id', id).single()),
     take(supabase.from('trip_legs').select('trip_id').eq('request_id', id)),
-    fetchTripLog(id),
   ]);
   const tripIds = [...new Set(legs.map((l) => l.trip_id))];
   const trips = tripIds.length ? await take(supabase.from('trips').select(TRIP).in('id', tripIds).order('created_at')) : [];
   const { events, vehicles } = await eventsOf([request], trips);
   return {
-    kind: 'TR', request, trips, log, mapRequest: request,
+    kind: 'TR', request, trips, mapRequest: request,
     car: vehicles.find((v) => v.id === request.vehicle_id)?.vehicle_number || null,
     events: events.filter((e) => e.requestId === id),
+    driven: [request, ...trips].some((x) => x.opening_meter != null),
+    loadLog: () => fetchTripLog(id),
   };
 };
 
@@ -68,24 +69,28 @@ const traceTrip = async (id) => {
   const requestIds = [...new Set(trip.legs.map((l) => l.request_id))];
   const requests = requestIds.length ? await take(supabase.from('transport_requests').select(REQUEST).in('id', requestIds).order('request_number')) : [];
   const rider = requests.find((r) => trip.legs.some((l) => l.request_id === r.id && ['dropped', 'aboard', 'planned'].includes(l.status)));
-  const [{ events }, log] = await Promise.all([
-    eventsOf(requests, [trip]),
-    rider ? fetchTripLog(rider.id).then((l) => l.car_trips.find((c) => c.id === id)) : null,
-  ]);
-  // Nobody rode, for example the passenger was absent: the readings and bills are only with the trip
-  const alone = !log && trip.opening_meter != null ? await fetchSharedTrip(id) : null;
-  const seen = new Set();
+  const { events } = await eventsOf(requests, [trip]);
+  const told = new Set();
   return {
     kind: 'TP', trip, requests, mapRequest: rider || null,
-    log: log || (alone && { ...trip, legs: ['out'], expenses: alone.expenses || [], shared_with: 0 }),
-    events: events.filter((e) => {
-      if (e.tripNumber !== trip.trip_number && !e.text.includes(trip.trip_number.toLowerCase())) return false;
-      const same = `${e.type} ${e.at} ${e.detail}`;
-      if (seen.has(same)) return false;
-      seen.add(same);
-      return true;
+    events: events.filter((e) => e.tripNumber === trip.trip_number || e.text.includes(trip.trip_number.toLowerCase())).filter((e) => {
+      if (!OF_THE_CAR.includes(e.type)) return true;
+      const first = !told.has(e.type);
+      told.add(e.type);
+      return first;
     }).map((e) => (OF_THE_CAR.includes(e.type) ? { ...e, request: null } : e)),
+    driven: trip.opening_meter != null,
+    loadLog: async () => {
+      const log = rider && (await fetchTripLog(rider.id)).car_trips.find((c) => c.id === id);
+      if (log) return log;
+      // Nobody rode, for example the passenger was absent: the readings and bills are only with the trip
+      return { ...trip, legs: ['out'], expenses: (await fetchSharedTrip(id)).expenses || [], shared_with: 0 };
+    },
   };
 };
 
+/**
+ * What the Find page shows. `loadLog` gets the meter photos and bills: they come from our
+ * server, which can take seconds to wake up, so the page asks for them after showing the rest.
+ */
 export const loadTrace = ({ kind, id }) => (kind === 'TP' ? traceTrip(id) : traceRequest(id));

@@ -5,6 +5,7 @@ import DashboardLayout from '../../components/layout/DashboardLayout';
 import Loader from '../../components/common/Loader';
 import Button from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
+import { Skeleton } from '../../components/common/Skeleton';
 import { EventRows } from '../../components/common/AuditEvent';
 import TripBills, { CarLog, hasTripBills } from '../../components/common/TripBills';
 import TripMapSection from '../../components/maps/TripMapSection';
@@ -79,9 +80,21 @@ const TripFacts = ({ trip: t, numbered }) => (
   </div>
 );
 
-const Trace = ({ trace }) => {
-  const { kind, request, trip, trips, events, log, mapRequest } = trace;
-  const bills = kind === 'TR' ? hasTripBills(request, log) : !!log;
+// log: undefined while it loads, null if it could not be loaded
+const MeterAndBills = ({ trace: { kind, request, mapRequest, driven }, log }) => {
+  if (!log && !driven) return null;
+  if (log && kind === 'TR' && !hasTripBills(request, log)) return null;
+  return (
+    <Panel icon={Gauge} title="Meter photos, fuel and charges">
+      {log === undefined && <Skeleton className="h-24 w-full" />}
+      {log === null && <p className="text-sm text-red-800">These could not be loaded. The page tries again by itself.</p>}
+      {log && (kind === 'TR' ? <TripBills request={request} log={log} /> : <CarLog car={log} request={mapRequest || {}} />)}
+    </Panel>
+  );
+};
+
+const Trace = ({ trace, log }) => {
+  const { kind, request, trip, trips, events, mapRequest } = trace;
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
@@ -96,11 +109,7 @@ const Trace = ({ trace }) => {
           <div className="space-y-4">{trips.map((t) => <TripFacts key={t.id} trip={t} numbered />)}</div>
         </Panel>
       )}
-      {bills && (
-        <Panel icon={Gauge} title="Meter photos, fuel and charges">
-          {kind === 'TR' ? <TripBills request={request} log={log} /> : <CarLog car={log} request={mapRequest || {}} />}
-        </Panel>
-      )}
+      <MeterAndBills trace={trace} log={log} />
       {mapRequest && <TripMapSection request={mapRequest} />}
       <Panel icon={History} title="Everything that happened">
         {events.length ? <EventRows events={events} showRequest={kind === 'TP'} /> : <p className="text-sm text-gray-500">Nothing has happened yet.</p>}
@@ -113,7 +122,7 @@ const FindNumber = () => {
   const [params, setParams] = useSearchParams();
   const wanted = params.get('number') || '';
   const [text, setText] = useState(wanted);
-  const [state, setState] = useState({}); // { for, hits, trace, failed }
+  const [state, setState] = useState({}); // { for, hits, trace, log, failed }
   const [again, setAgain] = useState(0);
 
   useEffect(() => { setText(wanted); }, [wanted]);
@@ -124,7 +133,11 @@ const FindNumber = () => {
       try {
         const hits = await findNumber(wanted);
         const trace = hits.length === 1 ? await loadTrace(hits[0]) : null;
-        if (current) setState({ for: wanted, hits, trace });
+        if (!current) return;
+        setState((s) => ({ for: wanted, hits, trace, log: s.for === wanted ? s.log : undefined }));
+        if (!trace) return;
+        const log = await trace.loadLog().catch(() => null);
+        if (current) setState((s) => ({ ...s, log: log || s.log || null })); // a failed refresh keeps the photos
       } catch (err) {
         console.error('Find:', err);
         // A failed refresh keeps what is shown
@@ -176,7 +189,7 @@ const FindNumber = () => {
             </div>
           </Panel>
         )}
-        {wanted && ready && state.trace && <Trace trace={state.trace} />}
+        {wanted && ready && state.trace && <Trace trace={state.trace} log={state.log} />}
       </DashboardLayout>
     </div>
   );
