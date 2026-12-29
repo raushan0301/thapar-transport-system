@@ -4,6 +4,7 @@
 import { supabase } from '../services/supabase';
 import { fetchAll } from './fetchAll';
 import { getDriverLog } from './driverLog';
+import { BILL, withBill } from './bill';
 
 /** Every event type, with its name on the page and its colour. */
 export const EVENT_TYPES = {
@@ -196,8 +197,8 @@ export const loadAudit = async (onProgress) => {
   };
   const all = (name, columns, order) => fetchAll(() => supabase.from(name).select(columns, { count: 'exact' }).order(order, { ascending: false }).order('id'), { onProgress: step(name) });
   const [requests, approvals, trips, logs, vehicles] = await Promise.all([
-    all('transport_requests', `id, request_number, current_status, place_of_visit, submitted_at, completed_at, total_distance, total_amount, driver_name, driver_remarks,
-      completion_issue, trip_started_at, purpose, fuel_consumed, tolls_parking, user:users!transport_requests_user_id_fkey(full_name, department, role)`, 'submitted_at'),
+    all('transport_requests', `id, request_number, current_status, place_of_visit, submitted_at, completed_at, total_distance, driver_name, driver_remarks,
+      completion_issue, trip_started_at, purpose, fuel_consumed, tolls_parking, user:users!transport_requests_user_id_fkey(full_name, department, role), ${BILL}`, 'submitted_at').then((rows) => rows.map(withBill)),
     all('approvals', 'id, request_id, action, approved_at, comment, approver_role, approver:users!approvals_approver_id_fkey(full_name)', 'approved_at'),
     all('trips', `id, trip_number, status, started_at, ended_at, updated_at, opening_meter, closing_meter, meter_km, driver:drivers(full_name), vehicle:vehicles(vehicle_number),
       legs:trip_legs(id, request_id, leg, status, picked_up_at, dropped_at), stops:trip_stops(leg_id, kind, done_at)`, 'created_at'),

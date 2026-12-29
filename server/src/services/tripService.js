@@ -140,7 +140,7 @@ const billChanges = async (tripId, newKm) => {
     const ids = [...new Set((here || []).map((l) => l.request_id))];
     if (!ids.length) return [];
     const [requests, legs] = await Promise.all([
-        db.from('transport_requests').select('id, request_number, user_id, current_status, total_distance, rate_per_km, total_amount')
+        db.from('transport_requests').select('id, request_number, user_id, current_status, total_distance, bill:request_bills(rate_per_km, total_amount)')
             .in('id', ids).in('current_status', ['travel_completed', 'trip_disputed', 'completed']),
         db.from('trip_legs').select('request_id, status, trip:trips(id, status, meter_km)').in('request_id', ids).eq('status', 'dropped'),
     ]);
@@ -151,11 +151,12 @@ const billChanges = async (tripId, newKm) => {
             .map((l) => (newKm != null && l.trip?.id === tripId ? { ...l, trip: { ...l.trip, meter_km: newKm } } : l));
         const km = billedKm(mine);
         // The amount is worked out when the requester confirms, or when the Admin settles a problem
-        const billed = request.total_amount != null;
+        const { rate_per_km: rate, total_amount: amount } = request.bill || {};
+        const billed = amount != null;
         return {
             request,
-            from: { km: Number(request.total_distance) || 0, amount: billed ? Number(request.total_amount) : null },
-            to: { km, amount: billed ? round2(km * (Number(request.rate_per_km) || 0)) : null },
+            from: { km: Number(request.total_distance) || 0, amount: billed ? Number(amount) : null },
+            to: { km, amount: billed ? round2(km * (Number(rate) || 0)) : null },
         };
     }).filter(({ from, to }) => from.km !== to.km || from.amount !== to.amount);
 };

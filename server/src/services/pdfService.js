@@ -21,7 +21,7 @@ const generateRequestPDF = async (requestId, { withAmount = false } = {}) => {
         approver_role,
         approved_at,
         approver:users!approvals_approver_id_fkey(full_name, role)
-      )
+      )${withAmount ? ', bill:request_bills(rate_per_km, total_amount)' : ''}
     `)
         .eq('id', requestId)
         .maybeSingle();
@@ -34,9 +34,9 @@ const generateRequestPDF = async (requestId, { withAmount = false } = {}) => {
         request.head = head;
         request.vehicle = vehicle;
         request.approvals = (request.approvals || []).sort((a, b) => String(a.approved_at).localeCompare(String(b.approved_at)));
+        request.rate_per_km = request.bill?.rate_per_km ?? null;
+        request.total_amount = request.bill?.total_amount ?? null;
         if (!withAmount) {
-            request.rate_per_km = null;
-            request.total_amount = null;
             // The Admin's note about a finished trip: "Distance: 88 km, Total Amount: ₹880"
             request.approvals.forEach((a) => { a.comment = a.comment?.replace(/,? *Total Amount: *₹ *[\d.,]*\d/i, ''); });
         }

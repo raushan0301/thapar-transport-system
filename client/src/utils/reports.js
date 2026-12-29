@@ -10,6 +10,7 @@ import { STATUS_LABELS } from './constants';
 import { getDriverLog, guestOf, mainPurpose } from './driverLog';
 import { fetchAll, inParallel } from './fetchAll';
 import { meterMismatch } from './meterCheck';
+import { BILL, withBill } from './bill';
 
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 const sum = (list, value) => round2(list.reduce((n, x) => n + (Number(value(x)) || 0), 0));
@@ -145,7 +146,7 @@ const spent = (t, isFuel, field) => sum((t.expenses || []).filter((e) => (e.kind
 // Nobody rode, for example the passenger was absent: the car drove, but there is no bill
 const billedKm = (t) => (rode(t).length ? Number(t.meter_km) || 0 : 0);
 // The rate it was billed at (set when a requester confirms), if any has confirmed
-const rateOf = (t) => rode(t).find((l) => l.request?.rate_per_km != null)?.request.rate_per_km ?? null;
+const rateOf = (t) => rode(t).find((l) => l.request?.bill?.rate_per_km != null)?.request.bill.rate_per_km ?? null;
 export const billOf = (t) => (rateOf(t) == null ? null : round2(billedKm(t) * Number(rateOf(t))));
 
 export const TRIP_COLUMNS = [
@@ -184,13 +185,13 @@ export const tripSummary = (rows) => [
 export const loadRequests = async ({ statuses, start, end }, onProgress) => {
   const rows = await fetchAll(() => {
     let q = supabase.from('transport_requests')
-      .select('*, user:users!transport_requests_user_id_fkey(full_name, email, department, designation)', { count: 'exact' });
+      .select(`*, user:users!transport_requests_user_id_fkey(full_name, email, department, designation), ${BILL}`, { count: 'exact' });
     if (statuses) q = q.in('current_status', statuses);
     if (start) q = q.gte('date_of_visit', start);
     if (end) q = q.lte('date_of_visit', end);
     return q.order('date_of_visit', { ascending: false }).order('id');
   }, { onProgress });
-  return withTrips(rows);
+  return withTrips(rows.map(withBill));
 };
 
 /** Every finished car trip, newest first. */
@@ -198,7 +199,7 @@ export const loadCarTrips = ({ start, end }, onProgress) => fetchAll(() => {
   let q = supabase.from('trips')
     .select(`id, trip_number, trip_date, start_time, status, waits, opening_meter, closing_meter, meter_km, gps_distance_km,
       vehicle:vehicles(vehicle_number, vehicle_type), driver:drivers(full_name),
-      legs:trip_legs(leg, status, request:transport_requests(request_number, rate_per_km, user:users!transport_requests_user_id_fkey(full_name))),
+      legs:trip_legs(leg, status, request:transport_requests(request_number, ${BILL}, user:users!transport_requests_user_id_fkey(full_name))),
       expenses:trip_expenses(kind, litres, amount)`, { count: 'exact' })
     .eq('status', 'completed');
   if (start) q = q.gte('trip_date', start);

@@ -55,7 +55,12 @@ $f$;`];
 lines.filter(({ table }) => !only || only.includes(table)).forEach(({ table, rows }) => {
     out.push(`select pg_temp.put_back('${table}', $rows$${JSON.stringify(rows).replace(/\$/g, '\\u0024')}$rows$::jsonb);`);
 });
-out.push(`-- The next TR and TP numbers go on after the largest one
+out.push(`-- A backup from before migration 019 has the bills on the requests: they belong in request_bills
+insert into public.request_bills (request_id, rate_per_km, total_amount)
+select id, rate_per_km, total_amount from public.transport_requests where rate_per_km is not null or total_amount is not null
+on conflict do nothing;
+update public.transport_requests set rate_per_km = null, total_amount = null where rate_per_km is not null or total_amount is not null;
+-- The next TR and TP numbers go on after the largest one
 select setval('public.request_number_seq', greatest((select last_value from public.request_number_seq), (select coalesce(max(substring(request_number from '[0-9]+$')::bigint), 1) from public.transport_requests)));
 select setval('public.trip_number_seq', greatest((select last_value from public.trip_number_seq), (select coalesce(max(substring(trip_number from '[0-9]+$')::bigint), 1) from public.trips)));
 commit;`);

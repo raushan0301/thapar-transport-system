@@ -6,15 +6,33 @@ const { isTripHead } = require('../utils/tripHelpers');
 const { confirmTrip, disputeTrip } = require('../utils/tripCompletion');
 const { carLogsOf } = require('../services/tripService');
 
+// The request, for everyone involved in it: whoever asked for it, its head, its driver, the
+// Registrar and the Admin. Anyone else gets an answer that refuses, and null comes back here.
+const loadInvolved = async (req, res) => {
+    const { data: trip, error } = await supabaseAdmin.from('transport_requests')
+        .select('id, user_id, head_id, custom_head_email, driver:drivers(user_id)')
+        .eq('id', req.params.requestId).maybeSingle();
+    if (error) throw error;
+    if (!trip) {
+        res.status(404).json({ success: false, message: 'Request not found' });
+        return null;
+    }
+    const office = ['admin', 'registrar'].includes(req.profile.role);
+    const staff = office || trip.driver?.user_id === req.user.id;
+    if (!staff && trip.user_id !== req.user.id && !isTripHead(req.profile, trip)) {
+        res.status(403).json({ success: false, message: 'You cannot see this trip' });
+        return null;
+    }
+    return { trip, office, staff };
+};
+
 // GET /api/v1/requests/:requestId/approvals
-// Bypass RLS to fetch all approvals for a specific request
+// Who approved or rejected the request, for everyone involved in it. The database itself would
+// show the Registrar only their own decisions.
 router.get('/:requestId/approvals', async (req, res) => {
     try {
         const { requestId } = req.params;
-        
-        if (!supabaseAdmin) {
-            return res.status(500).json({ success: false, message: 'Admin client not configured' });
-        }
+        if (!await loadInvolved(req, res)) return;
 
         // Fetch approval history (approved, rejected) with approver details
         const { data: approvalsData, error } = await supabaseAdmin
@@ -39,21 +57,13 @@ router.get('/:requestId/approvals', async (req, res) => {
 });
 
 // GET /api/v1/requests/:requestId/expenses
-// Fuel and charges of a trip with their receipts, for everyone involved in it: whoever asked
-// for it, its head, its driver, the Registrar and the Admin. A trip planned by the office
-// keeps them with the car, together with the meter photos: those come in `car_trips`.
+// Fuel and charges of a trip with their receipts, for everyone involved in it. A trip planned
+// by the office keeps them with the car, together with the meter photos: those come in `car_trips`.
 router.get('/:requestId/expenses', async (req, res) => {
     try {
-        const { data: trip, error } = await supabaseAdmin.from('transport_requests')
-            .select('id, user_id, head_id, custom_head_email, driver:drivers(user_id)')
-            .eq('id', req.params.requestId).maybeSingle();
-        if (error) throw error;
-        if (!trip) return res.status(404).json({ success: false, message: 'Request not found' });
-        const { role } = req.profile;
-        const office = ['admin', 'registrar'].includes(role);
-        const staff = office || trip.driver?.user_id === req.user.id;
-        const allowed = staff || trip.user_id === req.user.id || isTripHead(req.profile, trip);
-        if (!allowed) return res.status(403).json({ success: false, message: 'You cannot see this trip' });
+        const involved = await loadInvolved(req, res);
+        if (!involved) return;
+        const { trip, office, staff } = involved;
 
         const [{ data, error: listError }, cars] = await Promise.all([
             supabaseAdmin.from('trip_expenses')
@@ -109,7 +119,7 @@ router.post('/:requestId/confirm-trip', async (req, res) => {
         if (!trip) return;
         const done = await confirmTrip(supabaseAdmin, trip);
         if (!done) return res.status(409).json({ success: false, message: 'This trip was already confirmed, or has just changed. Refresh the page and check it' });
-        return res.json({ success: true, message: 'Trip confirmed', data: done });
+        return res.json({ success: true, message: 'Trip confirmed' });
     } catch (err) {
         console.error('Error confirming trip:', err);
         return res.status(500).json({ success: false, message: err.message || 'Failed to confirm the trip' });
@@ -125,7 +135,7 @@ router.post('/:requestId/report-trip-problem', async (req, res) => {
         if (!trip) return;
         const done = await disputeTrip(supabaseAdmin, trip, note);
         if (!done) return res.status(409).json({ success: false, message: 'This trip was already reviewed' });
-        return res.json({ success: true, message: 'Problem reported to the Transport Office', data: done });
+        return res.json({ success: true, message: 'Problem reported to the Transport Office' });
     } catch (err) {
         console.error('Error reporting trip problem:', err);
         return res.status(500).json({ success: false, message: err.message || 'Failed to report the problem' });

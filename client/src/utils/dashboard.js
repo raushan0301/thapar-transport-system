@@ -6,6 +6,7 @@ import { istDay } from './exportFile';
 import { fetchAll } from './fetchAll';
 import { countOf, runCount } from './queries';
 import { billOf } from './reports';
+import { BILL } from './bill';
 
 export const PERIODS = {
   today: { label: 'Today', title: 'Today', days: 1 },
@@ -35,11 +36,11 @@ export const loadPeriod = async (period) => {
     runCount(received()),
     runCount(received().in('current_status', ['rejected', 'cancelled'])),
     fetchAll(() => supabase.from('trips')
-      .select('id, meter_km, vehicle_id, legs:trip_legs(status, request:transport_requests(rate_per_km)), expenses:trip_expenses(amount)', { count: 'exact' })
+      .select(`id, meter_km, vehicle_id, legs:trip_legs(status, request:transport_requests(${BILL})), expenses:trip_expenses(amount)`, { count: 'exact' })
       .eq('status', 'completed').gte('trip_date', start).lte('trip_date', end).order('id')),
     fetchAll(() => supabase.from('transport_requests')
-      .select(`id, vehicle_id, department, total_distance, total_amount, tolls_parking, user:users!transport_requests_user_id_fkey(department),
-        legs:trip_legs(status), expenses:trip_expenses(amount)`, { count: 'exact' })
+      .select(`id, vehicle_id, department, total_distance, tolls_parking, user:users!transport_requests_user_id_fkey(department),
+        legs:trip_legs(status), expenses:trip_expenses(amount), ${BILL}`, { count: 'exact' })
       .in('current_status', FINISHED).gte('date_of_visit', start).lte('date_of_visit', end).order('id')),
     fetchAll(() => supabase.from('vehicles').select('id, vehicle_number', { count: 'exact' }).order('id')),
   ]);
@@ -49,7 +50,7 @@ export const loadPeriod = async (period) => {
   const runs = [
     ...trips.map((t) => ({ vehicle_id: t.vehicle_id, km: t.meter_km, bill: billOf(t), spent: total(t.expenses, (e) => e.amount) })),
     ...requests.filter((r) => !r.legs.some((l) => l.status === 'dropped')).map((r) => ({
-      vehicle_id: r.vehicle_id, km: r.total_distance, bill: r.total_amount,
+      vehicle_id: r.vehicle_id, km: r.total_distance, bill: r.bill?.total_amount,
       spent: r.expenses.length ? total(r.expenses, (e) => e.amount) : r.tolls_parking,
     })),
   ];

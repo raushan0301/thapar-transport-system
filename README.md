@@ -84,7 +84,7 @@ flowchart LR
 - The bill is the car meter distance of the whole trip × the rate per km.
 - A shared car is one trip with one bill. Each of its requests shows that bill, and reports count it once.
 - If the Admin corrects a meter reading, the billed distance follows it.
-- **Amounts in rupees are for the Admin only.** The requester confirms the distance and is never shown the bill.
+- **Amounts in rupees are for the Admin only.** The requester confirms the distance and is never shown the bill. The database keeps bills in a table of their own, `request_bills`, that only the Admin can read.
 - If no passenger travelled, the car's distance is recorded but not billed.
 - Only the rate per km is used. The other charges on the Rate Settings page are not added to a bill yet.
 
@@ -191,7 +191,7 @@ Open http://localhost:3000.
 
 ## Database
 
-The changes are in `database/migrations`. The numbered files (`001` to `017`) are run in order, and each one says at the top what it does. The files without a number are older fixes.
+The changes are in `database/migrations`. The numbered files (`001` to `019`) are run in order, and each one says at the top what it does. The files without a number are older fixes.
 
 The first tables (such as `users`, `transport_requests` and `approvals`) were made directly in Supabase, so these files alone can't build an empty database. For a new copy, first take the structure from the existing one:
 

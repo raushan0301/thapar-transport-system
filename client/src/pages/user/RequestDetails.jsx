@@ -24,6 +24,7 @@ import DriverLogCard from '../../components/common/DriverLogCard';
 import { canEditRequest, editableText } from '../../utils/constants';
 import { getDriverLog, stripDriverLog } from '../../utils/driverLog';
 import useAutoRefresh from '../../utils/useAutoRefresh';
+import { BILL, withBill } from '../../utils/bill';
 
 const RequestDetails = () => {
   const { id } = useParams();
@@ -74,7 +75,7 @@ const RequestDetails = () => {
     try {
       const { data: requestData, error: requestError } = await supabase
         .from('transport_requests')
-        .select('*, user:users!transport_requests_user_id_fkey(full_name, email, department, phone, role)')
+        .select(`*, user:users!transport_requests_user_id_fkey(full_name, email, department, phone, role), ${BILL}`)
         .eq('id', id)
         .maybeSingle();
 
@@ -93,7 +94,7 @@ const RequestDetails = () => {
         }
       }
 
-      if (isCurrent()) setRequest(requestData);
+      if (isCurrent()) setRequest(requestData && withBill(requestData)); // the bill is empty for anyone but the Admin
     } catch (err) {
       if (isCurrent() && !quiet) toast.error('Failed to load request details');
     } finally {

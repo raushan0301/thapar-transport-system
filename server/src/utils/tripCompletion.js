@@ -56,14 +56,16 @@ const confirmTrip = async (db, trip) => {
     const rate = await currentRatePerKm(db);
     const distance = Number(trip.total_distance)
         || Math.max(0, (Number(trip.closing_meter) || 0) - (Number(trip.opening_meter) || 0));
+    const amount = Math.round(distance * rate * 100) / 100;
     const now = new Date().toISOString();
 
     let update = db.from('transport_requests')
         .update({
             current_status: 'completed',
             total_distance: Math.round(distance),
+            // The database keeps these two in request_bills, which only the Admin can read
             rate_per_km: rate,
-            total_amount: Math.round(distance * rate * 100) / 100,
+            total_amount: amount,
             completed_at: now,
             updated_at: now,
         })
@@ -93,7 +95,7 @@ const confirmTrip = async (db, trip) => {
         ...admins.map((id) => ({
             user_id: id,
             title: 'Trip Confirmed by Requester',
-            message: `The trip of request ${data.request_number} was confirmed: ${Math.round(distance)} km, ₹${data.total_amount}. The vehicle and driver are available again.`,
+            message: `The trip of request ${data.request_number} was confirmed: ${Math.round(distance)} km, ₹${amount}. The vehicle and driver are available again.`,
             type: 'info',
             related_request_id: data.id,
         })),

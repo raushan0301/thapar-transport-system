@@ -12,7 +12,7 @@ const generateRequestsExcel = async (filters = {}, { withAmount = false } = {}) 
         .from('transport_requests')
         .select(`
       *,
-      requester:users!transport_requests_user_id_fkey(full_name, email, department)
+      requester:users!transport_requests_user_id_fkey(full_name, email, department)${withAmount ? ',\n      bill:request_bills(total_amount)' : ''}
     `)
         .order('submitted_at', { ascending: false });
 
@@ -96,7 +96,7 @@ const generateRequestsExcel = async (filters = {}, { withAmount = false } = {}) 
             vehicle_number: request.vehicle?.vehicle_number || 'Not Assigned',
             vehicle_type: request.vehicle?.vehicle_type?.toUpperCase() || 'N/A',
             total_km: request.total_distance ?? 'N/A',
-            total_amount: request.total_amount != null ? `₹${request.total_amount}` : 'N/A',
+            total_amount: request.bill?.total_amount != null ? `₹${request.bill.total_amount}` : 'N/A',
             submitted_at: new Date(request.submitted_at).toLocaleString('en-IN')
         });
     });
@@ -113,7 +113,7 @@ const generateRequestsExcel = async (filters = {}, { withAmount = false } = {}) 
 
     // Calculate total amount
     const totalAmount = requests.reduce((sum, req) => {
-        return sum + (Number(req.total_amount) || 0);
+        return sum + (Number(req.bill?.total_amount) || 0);
     }, 0);
 
     worksheet.getCell(`A${summaryRow + 1}`).value = 'Total Amount:';

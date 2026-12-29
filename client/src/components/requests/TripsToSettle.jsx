@@ -4,6 +4,7 @@ import { AlertTriangle, Clock } from 'lucide-react';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
 import useAutoRefresh from '../../utils/useAutoRefresh';
+import { BILL, withBill } from '../../utils/bill';
 import Button from '../common/Button';
 import ResolveTripModal from './ResolveTripModal';
 
@@ -21,7 +22,7 @@ const TripsToSettle = ({ onSettled }) => {
   const load = useCallback(async () => {
     const { data, error } = await supabase
       .from('transport_requests')
-      .select('*, user:users!transport_requests_user_id_fkey(full_name, email)')
+      .select(`*, user:users!transport_requests_user_id_fkey(full_name, email), ${BILL}`)
       .in('current_status', ['trip_disputed', 'travel_completed'])
       .order('updated_at', { ascending: true }); // waiting longest first
     setFailed(!!error);
@@ -29,7 +30,7 @@ const TripsToSettle = ({ onSettled }) => {
     // Requests have no link to vehicles in the database, so their numbers are asked for apart
     const ids = [...new Set(data.map((t) => t.vehicle_id).filter(Boolean))];
     const { data: vehicles } = ids.length ? await supabase.from('vehicles').select('id, vehicle_number').in('id', ids) : { data: [] };
-    setTrips(data.map((t) => ({ ...t, vehicle: (vehicles || []).find((v) => v.id === t.vehicle_id) || null })));
+    setTrips(data.map(withBill).map((t) => ({ ...t, vehicle: (vehicles || []).find((v) => v.id === t.vehicle_id) || null })));
   }, []);
   useEffect(() => { load(); }, [load]);
   useAutoRefresh(load);
