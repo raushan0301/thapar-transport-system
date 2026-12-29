@@ -20,7 +20,7 @@ const Kind = ({ kind, ticked, onTick, disabled }) => {
         <span className="font-semibold text-gray-900">{kind.label}: {many(kind.count)}</span>
         <span className="block text-gray-600 break-words">{names.join(', ')}{kind.count > names.length ? ` and ${many(kind.count - names.length)} more` : ''}</span>
         {parts && <span className="block text-gray-500">Comes back together with: {parts}</span>}
-        {kind.key === 'users' && <span className="block text-amber-800">They have no password then. They choose a new one with "Forgot password".</span>}
+        {kind.key === 'users' && <span className="block text-amber-800">They have no password then, so they can't sign in until they get a new one.</span>}
       </span>
     </label>
   );

@@ -1,9 +1,11 @@
 const multer = require('multer');
-const { uploadFile, uploadImage, saveAttachmentMetadata, getRequestAttachments, deleteAttachment } = require('../services/cloudinaryService');
+const { uploadFile, uploadImage, saveAttachmentMetadata, getRequestAttachments, deleteAttachment, uploadPhoto, removePhoto } = require('../services/cloudinaryService');
 const { successResponse } = require('../utils/responseFormatter');
-const { ValidationError, NotFoundError } = require('../utils/errorTypes');
+const { ApiError, ValidationError, NotFoundError } = require('../utils/errorTypes');
 const { supabaseAdmin } = require('../config/database');
 const { fail, loadInvolved } = require('../utils/tripHelpers');
+const { forgetUser } = require('../middleware/auth');
+const logger = require('../utils/logger');
 
 // Configure multer for memory storage
 const storage = multer.memoryStorage();
@@ -176,39 +178,39 @@ const deleteAttachmentController = async (req, res, next) => {
     }
 };
 
+/** Saves the new photo (or null), and removes the old one from the storage. */
+const savePhoto = async (userId, url) => {
+    const { data: person, error: readError } = await supabaseAdmin.from('users').select('avatar_url').eq('id', userId).maybeSingle();
+    const { error } = readError ? { error: readError } : await supabaseAdmin.from('users').update({ avatar_url: url }).eq('id', userId);
+    if (error) {
+        logger.error('The profile photo could not be saved:', error.message);
+        await removePhoto(url);
+        throw new ApiError(500, 'The photo could not be saved. Please try again later.');
+    }
+    forgetUser(userId);
+    await removePhoto(person?.avatar_url);
+};
+
 /**
- * Upload profile image
+ * Upload the signed-in user's own profile photo
  */
 const uploadProfileImageController = async (req, res, next) => {
     try {
-        if (!req.file) {
-            throw new ValidationError('No file uploaded');
-        }
+        const { url } = await uploadPhoto(req.file);
+        await savePhoto(req.user.id, url);
+        successResponse(res, { avatar_url: url }, 'Profile photo saved');
+    } catch (error) {
+        next(error);
+    }
+};
 
-        const isImage = req.file.mimetype.startsWith('image/');
-        if (!isImage) {
-            throw new ValidationError('File must be an image');
-        }
-
-        // Upload with thumbnail
-        const uploadResult = await uploadImage(req.file, 'user-profiles');
-        
-        // Update user avatar in db
-        const avatarUrl = uploadResult.thumbnail || uploadResult.original.url;
-        
-        const { error } = await supabaseAdmin
-            .from('users')
-            .update({ avatar_url: avatarUrl })
-            .eq('id', req.user.id);
-            
-        if (error) {
-            console.error('Failed to update avatar_url in users table:', error);
-        }
-        require('../middleware/auth').forgetUser(req.user.id);
-
-        successResponse(res, {
-            avatar_url: avatarUrl
-        }, 'Profile image uploaded successfully', 200);
+/**
+ * Remove it
+ */
+const removeProfileImageController = async (req, res, next) => {
+    try {
+        await savePhoto(req.user.id, null);
+        successResponse(res, null, 'Profile photo removed');
     } catch (error) {
         next(error);
     }
@@ -221,5 +223,6 @@ module.exports = {
     linkAttachmentController,
     getAttachmentsController,
     deleteAttachmentController,
-    uploadProfileImageController
+    uploadProfileImageController,
+    removeProfileImageController
 };

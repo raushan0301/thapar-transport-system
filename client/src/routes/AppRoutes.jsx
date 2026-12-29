@@ -49,7 +49,6 @@ const Departments = lazyPage(() => import('../pages/admin/Departments'));
 
 // Driver Pages
 const DriverDashboard = lazyPage(() => import('../pages/driver/DriverDashboard'));
-const DriverProfile = lazyPage(() => import('../pages/driver/DriverProfile'));
 const DriverAppSetup = lazyPage(() => import('../pages/driver/AppSetup'));
 const MyAssignments = lazyPage(() => import('../pages/driver/MyAssignments'));
 
@@ -64,7 +63,7 @@ const PAGES_BY_ROLE = {
   [ROLES.HEAD]: [HeadDashboard, HeadPendingApprovals, HeadApprovalHistory, ...requestPages],
   [ROLES.ADMIN]: [AdminDashboard, VehicleAssignment, UserManagement, ...requestPages],
   [ROLES.REGISTRAR]: [RegistrarDashboard, RegistrarPendingApprovals, RegistrarApprovalHistory, ...requestPages],
-  [ROLES.DRIVER]: [DriverDashboard, MyAssignments, DriverProfile],
+  [ROLES.DRIVER]: [DriverDashboard, MyAssignments, Profile],
 };
 
 // For a returning user, start downloading the first screen right away instead of
@@ -389,16 +388,7 @@ const AppRoutes = () => {
       <Route path="/driver/trip" element={<Navigate to="/driver/assignments" replace />} />
       <Route path="/driver/assignment" element={<Navigate to="/driver/assignments" replace />} />
       
-      <Route
-        path="/driver/profile"
-        element={
-          <PrivateRoute>
-            <RoleRoute allowedRoles={[ROLES.DRIVER]}>
-              <DriverProfile />
-            </RoleRoute>
-          </PrivateRoute>
-        }
-      />
+      <Route path="/driver/profile" element={<Navigate to="/profile" replace />} />
       <Route
         path="/driver/app-setup"
         element={
