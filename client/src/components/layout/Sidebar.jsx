@@ -163,7 +163,7 @@ const Sidebar = ({ isOpen, onClose }) => {
     return commonItems;
   };
 
-  const navItems = [...getNavItems(), { name: 'About', path: '/about', icon: Info }];
+  const navItems = [...getNavItems(), { name: 'Developer', path: '/developer', icon: Info }];
 
   return (
     <>

@@ -21,7 +21,7 @@ const ForgotPassword = lazyPage(() => import('../pages/auth/ForgotPassword'));
 const NotFound = lazyPage(() => import('../pages/shared/NotFound'));
 const Unauthorized = lazyPage(() => import('../pages/shared/Unauthorized'));
 const Profile = lazyPage(() => import('../pages/shared/Profile'));
-const About = lazyPage(() => import('../pages/shared/About'));
+const Developer = lazyPage(() => import('../pages/shared/Developer'));
 const DriverApp = lazyPage(() => import('../pages/shared/DriverApp'));
 
 // User Pages
@@ -171,7 +171,8 @@ const AppRoutes = () => {
         element={user ? <Navigate to="/dashboard" replace /> : <Register />}
       />
       <Route path="/forgot-password" element={<ForgotPassword />} />
-      <Route path="/about" element={<About />} />
+      <Route path="/developer" element={<Developer />} />
+      <Route path="/about" element={<Navigate to="/developer" replace />} />
       {/* Driver app download: public, so drivers can install before signing in */}
       <Route path="/driver-app" element={<DriverApp />} />
 
