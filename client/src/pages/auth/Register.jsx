@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import Credits from '../../components/layout/Credits';
+import HomeLink from '../../components/auth/HomeLink';
 import { UserPlus, Mail, Lock, User, Phone, Building, Briefcase } from 'lucide-react';
 import { getDepartments } from '../../services/departmentService';
 import apiBase from '../../utils/apiBase';
@@ -109,10 +111,7 @@ const Register = () => {
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4 py-12">
-      {/* Logo */}
-      <div className="mb-4">
-        <img src="/images/ttms-logo.png" alt="TTMS Logo" style={{ height: '60px' }} className="mx-auto" />
-      </div>
+      <HomeLink />
 
       {/* Register Card */}
       <div className="bg-white rounded-2xl shadow-lg p-8 w-full max-w-2xl border border-gray-200">
@@ -311,10 +310,7 @@ const Register = () => {
         </div>
       </div>
 
-      {/* Footer */}
-      <p className="text-center text-sm text-gray-500 mt-8">
-        © 2025 Thapar Transport System. All rights reserved.
-      </p>
+      <Credits className="mt-8" />
     </div>
   );
 };

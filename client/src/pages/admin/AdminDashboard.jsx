@@ -153,7 +153,7 @@ const AdminDashboard = () => {
   const rupees = (value) => `₹${number(value)}`;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 pb-12">
+    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
       <DashboardLayout>
         <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
           <div>

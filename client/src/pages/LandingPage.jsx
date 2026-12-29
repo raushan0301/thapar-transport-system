@@ -4,6 +4,7 @@ import {
   CheckCircle, Shield, Users, Menu, X, MapPin,
   FileText, Bell, Car, BarChart, KeyRound, Truck
 } from 'lucide-react';
+import Credits from '../components/layout/Credits';
 import { useHomeStats } from '../utils/useHomeStats';
 
 const FEATURES = [
@@ -275,7 +276,6 @@ const LandingPage = () => {
               <ul className="space-y-2">
                 <li><a href="#features" className="text-gray-400 hover:text-white transition-colors">Features</a></li>
                 <li><a href="#how-it-works" className="text-gray-400 hover:text-white transition-colors">How It Works</a></li>
-                <li><Link to="/developer" className="text-gray-400 hover:text-white transition-colors">Developer</Link></li>
                 <li><Link to="/driver-app" className="text-gray-400 hover:text-white transition-colors">Driver App (Android)</Link></li>
                 <li><Link to="/login" className="text-gray-400 hover:text-white transition-colors">Login</Link></li>
                 <li><Link to="/register" className="text-gray-400 hover:text-white transition-colors">Register</Link></li>
@@ -292,9 +292,7 @@ const LandingPage = () => {
             </div>
           </div>
 
-          <div className="border-t border-gray-800 pt-8 text-center text-gray-400">
-            <p>© {new Date().getFullYear()} Thapar Institute of Engineering & Technology. All rights reserved.</p>
-          </div>
+          <Credits dark className="border-t border-gray-800 pt-8" />
         </div>
       </footer>
     </div>

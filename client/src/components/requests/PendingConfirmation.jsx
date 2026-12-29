@@ -7,6 +7,7 @@ import { needsDepartment } from '../../services/departmentService';
 import useAutoRefresh from '../../utils/useAutoRefresh';
 import { onTripChanged } from '../../utils/tripEvents';
 import { formatDate } from '../../utils/helpers';
+import BottomBar from '../common/BottomBar';
 
 /**
  * Tells the person who requested a trip that the driver has finished it and it waits for
@@ -45,7 +46,7 @@ const PendingConfirmation = () => {
 
   if (!fresh) {
     return (
-      <div className="fixed bottom-0 inset-x-0 z-40 px-3 pb-3 pointer-events-none">
+      <BottomBar>
         <button type="button" onClick={() => open(waiting[0])}
           className="w-full max-w-xl mx-auto rounded-2xl shadow-2xl px-4 py-3 flex items-center gap-3 pointer-events-auto bg-amber-500 text-white text-left">
           <ClipboardCheck className="w-5 h-5 shrink-0" />
@@ -54,7 +55,7 @@ const PendingConfirmation = () => {
           </span>
           <span className="px-3 py-1.5 bg-white text-amber-700 rounded-lg text-sm font-bold">Review</span>
         </button>
-      </div>
+      </BottomBar>
     );
   }
 

@@ -11,6 +11,7 @@ import {
 import useDeviceSetup from '../../utils/useDeviceSetup';
 import { onTripChanged } from '../../utils/tripEvents';
 import { namedNumber } from '../../utils/helpers';
+import BottomBar from '../common/BottomBar';
 
 /**
  * Shares the driver's location while a trip's tracking window is open
@@ -265,20 +266,20 @@ const DriverLocationSharing = () => {
   if (toDo.length) {
     if (pathname === '/driver/app-setup') return null; // already there
     return (
-      <div className="fixed bottom-0 inset-x-0 z-[1500] px-3 pb-3 pointer-events-none">
+      <BottomBar layer="z-[1500]">
         <Link to="/driver/app-setup" className="max-w-xl mx-auto rounded-2xl shadow-2xl px-4 py-3 flex items-center gap-3 pointer-events-auto bg-amber-500 text-white">
           <Settings2 className="w-6 h-6 shrink-0" />
           <p className="flex-1 font-bold text-white">{toDo.map((k) => SETUP_NAMES[k]).join(', ')} {toDo.length === 1 ? 'is' : 'are'} off</p>
           <span className="px-3 py-1.5 bg-white text-amber-700 rounded-lg text-sm font-bold">Turn on</span>
         </Link>
-      </div>
+      </BottomBar>
     );
   }
   if (!trip) return null;
 
   const Icon = problem ? (problem.kind === 'permission' ? MapPinOff : AlertTriangle) : Navigation;
   return (
-    <div className="fixed bottom-0 inset-x-0 z-[1500] px-3 pb-3 pointer-events-none">
+    <BottomBar layer="z-[1500]">
       <div className={`max-w-xl mx-auto rounded-2xl shadow-2xl px-4 py-3 flex items-center gap-3 pointer-events-auto ${problem ? 'bg-amber-500 text-white' : 'bg-gray-900 text-white'}`}>
         <Icon className={`w-5 h-5 shrink-0 ${problem ? '' : 'animate-pulse text-green-400'}`} />
         <div className="text-sm min-w-0">
@@ -286,7 +287,7 @@ const DriverLocationSharing = () => {
           {!native && <p className="text-xs opacity-80">Keep this page open and the screen on during the trip.</p>}
         </div>
       </div>
-    </div>
+    </BottomBar>
   );
 };
 

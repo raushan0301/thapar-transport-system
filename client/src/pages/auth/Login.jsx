@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import Credits from '../../components/layout/Credits';
+import HomeLink from '../../components/auth/HomeLink';
 import { LogIn, Mail, Lock, Eye, EyeOff } from 'lucide-react';
 
 const Login = () => {
@@ -46,15 +48,7 @@ const Login = () => {
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4">
-      {/* Logo */}
-      <div className="mb-4">
-        <img
-          src="/images/ttms-logo.png"
-          alt="TTMS Logo"
-          style={{ height: '60px', objectFit: 'contain' }}
-          className="mx-auto"
-        />
-      </div>
+      <HomeLink />
 
       {/* Login Card */}
       <div className="bg-white rounded-2xl shadow-lg p-8 w-full max-w-md border border-gray-200">
@@ -174,10 +168,7 @@ const Login = () => {
         </div>
       </div>
 
-      {/* Footer */}
-      <p className="text-center text-sm text-gray-500 mt-8">
-        © 2025 Thapar Transport System. All rights reserved.
-      </p>
+      <Credits className="mt-8" />
     </div>
   );
 };

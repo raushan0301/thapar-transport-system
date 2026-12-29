@@ -15,7 +15,6 @@ import {
   Shield,
   UserCheck,
   Truck,
-  Info,
   Smartphone,
   Building
 } from 'lucide-react';
@@ -163,7 +162,7 @@ const Sidebar = ({ isOpen, onClose }) => {
     return commonItems;
   };
 
-  const navItems = [...getNavItems(), { name: 'Developer', path: '/developer', icon: Info }];
+  const navItems = getNavItems();
 
   return (
     <>
