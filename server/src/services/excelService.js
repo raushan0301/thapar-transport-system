@@ -4,8 +4,9 @@ const { stripDriverLog } = require('../utils/driverLog');
 
 /**
  * Generate Excel export for transport requests
+ * withAmount: the bills, which only the Admin may see
  */
-const generateRequestsExcel = async (filters = {}) => {
+const generateRequestsExcel = async (filters = {}, { withAmount = false } = {}) => {
     // Build query
     let query = supabase
         .from('transport_requests')
@@ -65,7 +66,7 @@ const generateRequestsExcel = async (filters = {}) => {
         { header: 'Vehicle Number', key: 'vehicle_number', width: 15 },
         { header: 'Vehicle Type', key: 'vehicle_type', width: 15 },
         { header: 'Total KM', key: 'total_km', width: 10 },
-        { header: 'Total Amount', key: 'total_amount', width: 12 },
+        ...(withAmount ? [{ header: 'Total Amount', key: 'total_amount', width: 12 }] : []),
         { header: 'Submitted At', key: 'submitted_at', width: 18 }
     ];
 
@@ -101,13 +102,14 @@ const generateRequestsExcel = async (filters = {}) => {
     });
 
     // Add filters to freeze panes
-    worksheet.autoFilter = 'A1:P1';
+    worksheet.autoFilter = withAmount ? 'A1:P1' : 'A1:O1';
 
     // Add summary at the bottom
     const summaryRow = worksheet.rowCount + 2;
     worksheet.getCell(`A${summaryRow}`).value = 'Total Requests:';
     worksheet.getCell(`A${summaryRow}`).font = { bold: true };
     worksheet.getCell(`B${summaryRow}`).value = requests.length;
+    if (!withAmount) return workbook;
 
     // Calculate total amount
     const totalAmount = requests.reduce((sum, req) => {

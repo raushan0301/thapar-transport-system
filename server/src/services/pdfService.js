@@ -5,8 +5,9 @@ const { stripDriverLog } = require('../utils/driverLog');
 
 /**
  * Generate PDF for transport request
+ * withAmount: the rate and the bill, which only the Admin may see
  */
-const generateRequestPDF = async (requestId) => {
+const generateRequestPDF = async (requestId, { withAmount = false } = {}) => {
     // Fetch request details with all related data
     const { data: request, error } = await db
         .from('transport_requests')
@@ -33,6 +34,12 @@ const generateRequestPDF = async (requestId) => {
         request.head = head;
         request.vehicle = vehicle;
         request.approvals = (request.approvals || []).sort((a, b) => String(a.approved_at).localeCompare(String(b.approved_at)));
+        if (!withAmount) {
+            request.rate_per_km = null;
+            request.total_amount = null;
+            // The Admin's note about a finished trip: "Distance: 88 km, Total Amount: ₹880"
+            request.approvals.forEach((a) => { a.comment = a.comment?.replace(/,? *Total Amount: *₹ *[\d.,]*\d/i, ''); });
+        }
     }
 
     if (error || !request) {

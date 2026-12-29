@@ -26,7 +26,7 @@ const generateRequestPDFController = async (req, res, next) => {
             }
         }
 
-        const pdfDoc = await generateRequestPDF(id);
+        const pdfDoc = await generateRequestPDF(id, { withAmount: role === 'admin' });
 
         // Set response headers
         res.setHeader('Content-Type', 'application/pdf');
@@ -61,7 +61,7 @@ const exportRequestsController = async (req, res, next) => {
             headId: req.profile?.role === 'head' ? req.user.id : undefined,
         };
 
-        const workbook = await generateRequestsExcel(filters);
+        const workbook = await generateRequestsExcel(filters, { withAmount: req.profile?.role === 'admin' });
 
         // Set response headers
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

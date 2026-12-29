@@ -577,11 +577,12 @@ router.post('/:id/correct-meter', handle(async (req, res) => {
             changed.set(request.id, { request, from: changed.get(request.id)?.from || from, to });
         }
     }
+    // Amounts are for the Admin only: the requester is told the distance, if that has changed
     const money = (b) => `${b.km} km${b.amount != null ? `, ₹${b.amount}` : ''}`;
-    await notify([...changed.values()].map(({ request, from, to }) => ({
+    await notify([...changed.values()].filter(({ from, to }) => from.km !== to.km).map(({ request, from, to }) => ({
         user_id: request.user_id,
         title: 'Trip Distance Corrected',
-        message: `The Transport Office corrected the car meter for your request ${request.request_number}. You are now billed ${money(to)} (before: ${money(from)}).`,
+        message: `The Transport Office corrected the car meter for your request ${request.request_number}. The distance of your trip is now ${to.km} km (before: ${from.km} km).`,
         type: 'info',
         related_request_id: request.id,
     })));

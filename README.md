@@ -84,6 +84,7 @@ flowchart LR
 - The bill is the car meter distance of the whole trip × the rate per km.
 - A shared car is one trip with one bill. Each of its requests shows that bill, and reports count it once.
 - If the Admin corrects a meter reading, the billed distance follows it.
+- **Amounts in rupees are for the Admin only.** The requester confirms the distance and is never shown the bill.
 - If no passenger travelled, the car's distance is recorded but not billed.
 - Only the rate per km is used. The other charges on the Rate Settings page are not added to a bill yet.
 

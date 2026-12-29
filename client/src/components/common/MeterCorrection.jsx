@@ -88,7 +88,7 @@ const MeterCorrection = ({ car, rate }) => {
         <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="e.g. The photo shows 10110, not 15000" className={input} />
       </label>
       <p className="text-xs text-gray-600">
-        The old reading stays in the Audit Log.{finished ? ' The bill changes to the new distance, and the requester is told.' : ''}
+        The old reading stays in the Audit Log.{finished ? ' The bill changes to the new distance. The requester is told the distance, not the amount.' : ''}
       </p>
       <div className="flex gap-2">
         <button type="button" onClick={() => setOpen(false)} disabled={busy} className="px-4 py-2 border border-gray-300 bg-white rounded-lg text-sm font-semibold text-gray-700">Cancel</button>

@@ -51,6 +51,11 @@ const getDashboardAnalytics = async (req, res, next) => {
         analytics.averageAmount = completedWithAmount.length > 0
             ? analytics.totalAmount / completedWithAmount.length
             : 0;
+        // Amounts are for the Admin only
+        if (req.profile?.role !== 'admin') {
+            delete analytics.totalAmount;
+            delete analytics.averageAmount;
+        }
 
         // Group by department
         requests.forEach(r => {
