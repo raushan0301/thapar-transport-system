@@ -1,24 +1,22 @@
 /* eslint-disable */
 import { useState } from 'react';
 import { Upload, X, FileText, Image, AlertCircle, CheckCircle, Loader } from 'lucide-react';
-import { uploadFileTemp, deleteAttachment } from '../../services/cloudinaryService';
+import { uploadFileTemp } from '../../services/cloudinaryService';
 import toast from 'react-hot-toast';
 import { MAX_FILE_SIZE, ALLOWED_FILE_TYPES } from '../../utils/constants';
 import compressImage from '../../utils/compressImage';
 import { isValidFileSize, isValidFileType } from '../../utils/helpers';
 
 /**
- * FileUpload component.
- * 
- * Two modes:
- * 1. No requestId → immediately uploads to Cloudinary via /upload/temp, calls onUploadComplete(fileData)
- * 2. With requestId (edit page) → immediate upload + DB link via legacy flow
+ * Uploads a file as soon as it is chosen. It belongs to no request yet: the page keeps it in
+ * `uploadedFiles` and attaches it when the request is saved (attachFiles).
  * 
  * Props:
- *   onUploadComplete(fileData) — called when a file successfully uploads to Cloudinary
- *   onRemove(index)            — called when a pre-uploaded file is removed
+ *   onUploadStart()            — called when an upload begins
+ *   onUploadComplete(fileData) — called when it is done, with null if it failed
+ *   onRemove(index)            — called when one of `uploadedFiles` is removed
  *   uploadedFiles              — array of already-uploaded file data objects (from parent state)
- *   existingFiles              — server-saved attachment objects (for edit pages)
+ *   existingFiles              — files already saved with the request; shown, but not removable here
  *   disabled                   — disables the upload area when true
  */
 const FileUpload = ({ onUploadStart, onUploadComplete, onRemove, uploadedFiles = [], existingFiles = [], disabled = false }) => {
@@ -159,14 +157,17 @@ const FileUpload = ({ onUploadStart, onUploadComplete, onRemove, uploadedFiles =
                     </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onRemove && onRemove(index, isExisting ? file.id : null)}
-                  className="p-1.5 hover:bg-red-50 text-gray-400 hover:text-red-600 rounded-lg transition-colors flex-shrink-0"
-                  title="Remove"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                {!isExisting && (
+                  <button
+                    type="button"
+                    onClick={() => onRemove && onRemove(index - (existingFiles || []).length)}
+                    disabled={disabled}
+                    className="p-1.5 hover:bg-red-50 text-gray-400 hover:text-red-600 rounded-lg transition-colors flex-shrink-0 disabled:opacity-40"
+                    title="Remove"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             );
           })}

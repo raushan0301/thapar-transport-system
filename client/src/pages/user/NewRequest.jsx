@@ -8,7 +8,7 @@ import { getMyDepartment, headIsUsable, DEPARTMENT_ROLES } from '../../services/
 import FileUpload from '../../components/forms/FileUpload';
 import { useAuth } from '../../context/AuthContext';
 import { createRequest } from '../../services/requestService';
-import { linkAttachment } from '../../services/cloudinaryService';
+import { attachFiles } from '../../services/cloudinaryService';
 import { validateTransportRequest } from '../../utils/validators';
 import { handleSupabaseError, showSuccess } from '../../utils/errorHandler';
 import { FileText, Send, Calendar, MapPin, Users, Info, User, Phone, Clock, AlertTriangle, Lock } from 'lucide-react';
@@ -132,17 +132,7 @@ const NewRequest = () => {
       }
 
       // Step 2: Link pre-uploaded attachments to this request
-      if (uploadedFiles.length > 0) {
-        const linkToast = toast.loading(`Saving ${uploadedFiles.length} attachment(s)...`);
-        try {
-          await Promise.all(uploadedFiles.map(f => linkAttachment(request.id, f)));
-          toast.dismiss(linkToast);
-        } catch (linkErr) {
-          toast.dismiss(linkToast);
-          console.error('Link attachment error:', linkErr);
-          // Don't block success — request was created
-        }
-      }
+      await attachFiles(request.id, uploadedFiles);
 
       showSuccess('Transport request submitted successfully!');
       navigate('/my-requests');

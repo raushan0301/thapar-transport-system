@@ -15,6 +15,7 @@ import { pinsToFields, fieldsToPins } from '../../utils/tripPins';
 import JourneyOptions, { emptyJourney, journeyToFields, fieldsToJourney, validateJourney } from '../../components/requests/JourneyOptions';
 import { stripDriverLog } from '../../utils/driverLog';
 import loadPart from '../../utils/loadPart';
+import { attachFiles } from '../../services/cloudinaryService';
 
 // Who sees a resubmitted request first, in words
 const FIRST_STEP = {
@@ -43,7 +44,9 @@ const EditRequest = () => {
         guest_name: '',
         guest_contact: '',
     });
-    const [attachments, setAttachments] = useState([]);
+    const [attachments, setAttachments] = useState([]); // already saved with the request
+    const [newFiles, setNewFiles] = useState([]); // uploaded here, attached when the request is saved
+    const [uploading, setUploading] = useState(false);
     const [pins, setPins] = useState({ pickup: null, destination: null });
     const [journey, setJourney] = useState(emptyJourney);
     const [journeyErrors, setJourneyErrors] = useState({});
@@ -170,7 +173,10 @@ const EditRequest = () => {
 
             if (error) throw error;
             if (!data) throw new Error('This request has changed. Please open it again.');
-            
+
+            // Before anyone is told, so that whoever opens the request finds the files
+            await attachFiles(id, newFiles);
+
             // Send notifications if resubmitting
             if (isResubmit) {
                 const { createNotification, notifyAdmins, notifyRegistrars } = await loadPart(() => import('../../services/requestService'));
@@ -352,10 +358,15 @@ const EditRequest = () => {
                                     Attachments
                                 </h3>
                                 <FileUpload 
-                                    requestId={id}
                                     existingFiles={attachments}
-                                    onUploadComplete={(newFile) => setAttachments(prev => [...prev, newFile])}
-                                    onRemove={(fileId) => setAttachments(prev => prev.filter(f => f.id !== fileId))}
+                                    uploadedFiles={newFiles}
+                                    onUploadStart={() => setUploading(true)}
+                                    onUploadComplete={(file) => {
+                                        if (file) setNewFiles(prev => [...prev, file]);
+                                        setUploading(false);
+                                    }}
+                                    onRemove={(index) => setNewFiles(prev => prev.filter((_, i) => i !== index))}
+                                    disabled={saving}
                                 />
                             </div>
 
@@ -374,9 +385,10 @@ const EditRequest = () => {
                                     variant="primary"
                                     icon={Save}
                                     loading={saving}
+                                    disabled={uploading}
                                     className={isResubmit ? 'bg-green-600 hover:bg-green-700' : ''}
                                 >
-                                    {saving ? (isResubmit ? 'Resubmitting...' : 'Saving...') : (isResubmit ? 'Resubmit for Approval' : 'Save Changes')}
+                                    {saving ? (isResubmit ? 'Resubmitting...' : 'Saving...') : uploading ? 'Uploading file...' : (isResubmit ? 'Resubmit for Approval' : 'Save Changes')}
                                 </Button>
                             </div>
                         </div>

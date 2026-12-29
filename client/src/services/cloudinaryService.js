@@ -1,3 +1,4 @@
+import toast from 'react-hot-toast';
 import api from './api';
 import compressImage from '../utils/compressImage';
 
@@ -37,6 +38,19 @@ export const linkAttachment = async (requestId, fileData) => {
     const msg = error.response?.data?.error?.message || error.message || 'Link failed';
     return { data: null, error: msg };
   }
+};
+
+/**
+ * Attaches files uploaded with uploadFileTemp to a request, and tells the user about any that
+ * could not be attached: the request itself is saved by then.
+ */
+export const attachFiles = async (requestId, files) => {
+  if (!files.length) return;
+  const wait = toast.loading(`Saving ${files.length === 1 ? 'the file' : `${files.length} files`}...`);
+  const results = await Promise.all(files.map((file) => linkAttachment(requestId, file)));
+  toast.dismiss(wait);
+  const lost = files.filter((_, i) => results[i].error).map((file) => file.file_name);
+  if (lost.length) toast.error(`Your request is saved, but not with ${lost.join(', ')}. Open the request, choose Edit and add it again.`, { duration: 10000 });
 };
 
 /**
