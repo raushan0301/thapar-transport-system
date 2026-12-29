@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Loader from '../../components/common/Loader';
 import BackupCard from '../../components/common/BackupCard';
+import Pagination from '../../components/common/Pagination';
 import { StatusBadge } from '../../components/common/Badge';
 import { supabase } from '../../services/supabase';
 import { saveExcel, printTable, showValue } from '../../utils/exportFile';
@@ -36,7 +37,7 @@ const REPORTS = [
   },
 ];
 
-const STEP = 100; // rows added to the page at a time; Excel and Print always have all of them
+const PAGE_SIZE = 10; // rows on the page at a time; Excel and Print always have all of them
 
 const countOf = async (report) => {
   let q = report.trips
@@ -63,7 +64,7 @@ const ExportData = () => {
   const [loaded, setLoaded] = useState(null); // { report, range, rows }
   const [progress, setProgress] = useState(null); // while loading: { done, total }
   const [failed, setFailed] = useState(null);
-  const [shown, setShown] = useState(STEP);
+  const [page, setPage] = useState(0);
   const [saving, setSaving] = useState(false);
   const [counts, setCounts] = useState({});
   const turn = useRef(0);
@@ -85,7 +86,7 @@ const ExportData = () => {
       const rows = await (wanted.trips ? loadCarTrips(dates, onProgress) : loadRequests({ ...dates, statuses: wanted.statuses }, onProgress));
       if (mine !== turn.current) return;
       setLoaded({ report: wanted, range: dates, rows });
-      setShown(STEP);
+      setPage(0);
     } catch (err) {
       if (mine === turn.current) setFailed(err.message || 'Please try again');
     } finally {
@@ -232,11 +233,11 @@ const ExportData = () => {
                         <tr>{columns.map((c) => <th key={c.label} className="px-3 py-3 text-left font-semibold whitespace-nowrap">{c.label}</th>)}</tr>
                       </thead>
                       <tbody>
-                        {loaded.rows.slice(0, shown).map((row, i) => (
+                        {loaded.rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((row, i) => (
                           <tr key={row.id} className={i % 2 ? 'bg-blue-50/30' : 'bg-white'}>
                             {columns.map((c) => (
                               <td key={c.label} className={`px-3 py-2.5 whitespace-nowrap text-gray-700 ${['number', 'money'].includes(c.type) ? 'text-right' : ''}`}>
-                                <Cell column={c} row={row} index={i} />
+                                <Cell column={c} row={row} index={page * PAGE_SIZE + i} />
                               </td>
                             ))}
                           </tr>
@@ -244,12 +245,10 @@ const ExportData = () => {
                       </tbody>
                     </table>
                   </div>
-                  {loaded.rows.length > shown && (
-                    <div className="px-6 py-4 border-t border-gray-100 text-center text-sm text-gray-600">
-                      Showing {shown.toLocaleString('en-IN')} of {loaded.rows.length.toLocaleString('en-IN')}. Excel and Print have all of them.
-                      <button type="button" onClick={() => setShown((n) => n + STEP)} className="ml-3 font-semibold text-blue-600 hover:underline">Show {STEP} more</button>
-                    </div>
-                  )}
+                  <div className="border-t border-gray-100">
+                    <Pagination page={page} pageSize={PAGE_SIZE} total={loaded.rows.length} onPageChange={setPage} label={loaded.report.trips ? 'trips' : 'requests'} />
+                    {loaded.rows.length > PAGE_SIZE && <p className="px-4 pb-3 text-sm text-gray-600">Excel and Print have all of them, not only this page.</p>}
+                  </div>
                 </>
               )}
             </div>
