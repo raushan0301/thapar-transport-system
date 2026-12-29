@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { send } from './tripService';
 
 // Fetch all requests for current user
 export const getUserRequests = async (userId) => {
@@ -91,6 +92,17 @@ export const createRequest = async (requestData) => {
     return { data: null, error };
   }
 };
+
+/**
+ * Approves or rejects a request, through our server: it checks that the request still waits for
+ * this person, saves the decision and tells everyone. action: 'approved' or 'rejected'.
+ * Throws with a message for people, for example when it was cancelled meanwhile.
+ */
+export const decideRequest = (requestId, action, comment) => send('POST', `/requests/${requestId}/decision`, { action, comment })
+  .catch((err) => {
+    // fetch gives a TypeError when there is no answer at all: nothing is lost, so it can be tried again
+    throw err instanceof TypeError ? Object.assign(new Error('Could not reach the server. Check your connection and try again.'), { offline: true }) : err;
+  });
 
 // Update transport request
 export const updateRequest = async (requestId, updateData) => {

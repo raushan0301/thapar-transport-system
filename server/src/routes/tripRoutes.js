@@ -3,7 +3,9 @@
  *
  * Transport Office (Admin):
  *   GET    /trips/open                   journeys waiting for a car, sharing suggestions, planned trips
- *   POST   /trips/plan                   best stop order and extra km for chosen journeys (saves nothing)
+ *   POST   /trips/plan                   best stop order and extra km for chosen journeys, and which
+ *                                        vehicles and drivers are taken at that time (saves nothing)
+ *   GET    /trips/taken?request_id=      vehicles and drivers taken at the time of one request
  *   POST   /trips                        create a trip: journeys, vehicle, driver, optional stop order
  *   POST   /trips/:id/remove-leg         take one passenger's journey off a planned trip (split)
  *   POST   /trips/:id/cancel             cancel a planned trip
@@ -32,6 +34,7 @@ const { uploadFile } = require('../services/cloudinaryService');
 const { fail, checkOtp, readNumber, requirePhoto } = require('../utils/tripHelpers');
 const planner = require('../services/tripPlanner');
 const trips = require('../services/tripService');
+const bookings = require('../services/bookings');
 const store = require('../services/trackingStore');
 const { summarise, meterMismatch } = require('../services/trackingService');
 const realtime = require('../realtime/socket');
@@ -243,7 +246,19 @@ router.post('/plan', handle(async (req, res) => {
         const seats = (Number(v?.capacity) || 1) - 1;
         if (peakSeats(plan) > seats) seatsNote = `Needs ${peakSeats(plan)} seats; this vehicle has ${seats}`;
     }
-    res.json({ success: true, plan: { ...plan, peak_seats: peakSeats(plan) }, seats_note: seatsNote });
+    const taken = await bookings.busyDuring(bookings.windowOf(plan.stops));
+    res.json({ success: true, plan: { ...plan, peak_seats: peakSeats(plan) }, seats_note: seatsNote, taken });
+}));
+
+router.get('/taken', handle(async (req, res) => {
+    if (!isAdmin(req)) return fail(res, 403, 'Admins only');
+    const id = String(req.query.request_id || '');
+    if (!UUID.test(id)) return fail(res, 400, 'request_id required');
+    const { data: request, error } = await db.from('transport_requests')
+        .select('id, date_of_visit, time_of_visit, journey, return_date').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!request) return fail(res, 404, 'Request not found');
+    res.json({ success: true, taken: await bookings.busyDuring(bookings.windowOfRequest(request), { exceptRequest: id }) });
 }));
 
 router.post('/', handle(async (req, res) => {
@@ -269,6 +284,10 @@ router.post('/', handle(async (req, res) => {
     if (!driver.user_id) return fail(res, 400, 'This driver has no app account, so they cannot run a shared trip');
     const seats = (Number(vehicle.capacity) || 1) - 1;
     if (peakSeats(plan) > seats) return fail(res, 400, `This trip needs ${peakSeats(plan)} seats; ${vehicle.vehicle_number} has ${seats}`);
+
+    const taken = await bookings.busyDuring(bookings.windowOf(plan.stops));
+    if (taken.vehicles[vehicle.id]) return fail(res, 409, `${vehicle.vehicle_number} is ${taken.vehicles[vehicle.id]}. Choose another vehicle.`);
+    if (taken.drivers[driver.id]) return fail(res, 409, `${driver.full_name} is ${taken.drivers[driver.id]}. Choose another driver.`);
 
     const first = ist(plan.stops[0].planned_at);
     const outIds = legs.filter((l) => l.leg === 'out').map((l) => l.request_id);
@@ -310,10 +329,6 @@ router.post('/', handle(async (req, res) => {
         request_id: l.request_id, approver_id: req.user.id, approver_role: 'admin', action: 'vehicle_assigned',
         comment: `${l.leg === 'return' ? 'Return' : 'Outward'} journey on trip ${trip.trip_number}${Object.keys(requests).length > 1 ? ' (shared)' : ''}: ${vehicle.vehicle_number}, driver ${driver.full_name}`,
     })));
-    await Promise.all([
-        db.from('vehicles').update({ is_available: false, updated_at: now }).eq('id', vehicle.id),
-        db.from('drivers').update({ is_available: false, updated_at: now }).eq('id', driver.id),
-    ]);
 
     const others = (n) => (n > 0 ? ` You share the vehicle with ${n} other ${n === 1 ? 'person' : 'people'}.` : '');
     const pickupOf = Object.fromEntries(plan.stops.filter((s) => s.kind === 'pickup').map((s) => [s.key, s.planned_at]));
@@ -378,11 +393,8 @@ const removeLeg = async (trip, leg, byUser, reason, { tell = true } = {}) => {
     }
     const { count } = await db.from('trip_legs').select('id', { count: 'exact', head: true }).eq('trip_id', trip.id).neq('status', 'cancelled');
     if (!count) {
-        const { data: t } = await db.from('trips').update({ status: 'cancelled' }).eq('id', trip.id).eq('status', 'planned').select('trip_number, vehicle_id, driver_id').maybeSingle();
-        if (t) {
-            await trips.freeIfIdle(t.vehicle_id, t.driver_id);
-            await dropJoinWishes(trip.id, t.trip_number, 'was cancelled');
-        }
+        const { data: t } = await db.from('trips').update({ status: 'cancelled' }).eq('id', trip.id).eq('status', 'planned').select('trip_number').maybeSingle();
+        if (t) await dropJoinWishes(trip.id, t.trip_number, 'was cancelled');
     }
 };
 
@@ -415,7 +427,6 @@ router.post('/:id/cancel', handle(async (req, res) => {
         await removeLeg(trip, leg, req.user.id, reason || 'trip cancelled', { tell });
     }
     await db.from('trips').update({ status: 'cancelled' }).eq('id', trip.id).eq('status', 'planned');
-    await trips.freeIfIdle(trip.vehicle_id, trip.driver_id);
     await dropJoinWishes(trip.id, trip.trip_number, 'was cancelled');
     await logEvent(db, 'trip_cancelled', 'trip', trip.id, {
         trip_number: trip.trip_number, request_ids: [...new Set(planned.map((l) => l.request_id))], by: req.profile.full_name || 'Admin', reason: reason || null,
@@ -431,8 +442,8 @@ router.post('/:id/cancel', handle(async (req, res) => {
 
 /**
  * POST /cancel-request/:requestId { reason }: the one who asked, or the Admin, until the car sets
- * off. The request keeps its number and history. Its car is free again if nobody else is on the
- * trip, and whoever has to act on it, or was going to drive, is told.
+ * off. The request keeps its number and history. Its trip is cancelled if nobody else is on it,
+ * and whoever has to act on it, or was going to drive, is told.
  */
 const CAN_CANCEL = ['pending_head', 'pending_admin', 'pending_registrar', ...NEEDS_CAR, 'vehicle_assigned'];
 router.post('/cancel-request/:requestId', handle(async (req, res) => {
@@ -487,7 +498,6 @@ router.post('/cancel-request/:requestId', handle(async (req, res) => {
     }
     // An older assignment: the car was given to the request itself
     if (!cars.length && request.current_status === 'vehicle_assigned') {
-        await trips.freeIfIdle(request.vehicle_id, request.driver_id);
         const { data: driver } = request.driver_id ? await db.from('drivers').select('user_id').eq('id', request.driver_id).maybeSingle() : { data: null };
         if (driver?.user_id) told.push({ user_id: driver.user_id, type: 'info', title: 'Trip Cancelled', message: `${about} was cancelled.`, related_request_id: requestId });
     }
@@ -834,6 +844,11 @@ router.post('/:id/add-request', handle(async (req, res) => {
         return fail(res, 409, `Does not fit trip ${trip.trip_number}: ${fit.reason}. The request now waits for a vehicle as usual.`);
     }
     const { plan } = fit;
+    // One more stop can make the trip run into the next one of this car or driver
+    const taken = await bookings.busyDuring(bookings.windowOf(plan.stops), { exceptTrip: trip.id, onlyBooked: true });
+    const clash = (taken.vehicles[trip.vehicle_id] && `its car is ${taken.vehicles[trip.vehicle_id]}`)
+        || (taken.drivers[trip.driver_id] && `its driver is ${taken.drivers[trip.driver_id]}`);
+    if (clash) return fail(res, 409, `Trip ${trip.trip_number} would take too long with one more stop: ${clash}. Assign a vehicle to this request instead.`);
 
     // Old stops, to put back if saving the new order fails
     const { data: oldStops } = await db.from('trip_stops').select('trip_id, leg_id, kind, seq, address, lat, lng, planned_at').eq('trip_id', trip.id);
@@ -959,6 +974,8 @@ router.post('/:id/start', upload.single('photo'), handle(async (req, res) => {
     if (opening === null || opening < 0) return fail(res, 400, 'Please enter the opening meter reading');
     if (!requirePhoto(res, req.file, 'opening meter')) return;
     if (!trip.legs.some((l) => l.status === 'planned')) return fail(res, 409, 'Nobody is left on this trip. Ask the Transport Office.');
+    const out = await bookings.stillOut(trip.vehicle_id, trip.driver_id);
+    if (out) return fail(res, 409, out);
 
     const photo = await uploadFile(req.file, 'trip-meters');
     const now = new Date().toISOString();
@@ -967,6 +984,7 @@ router.post('/:id/start', upload.single('photo'), handle(async (req, res) => {
     }).eq('id', trip.id).eq('status', 'planned').select('*').maybeSingle();
     if (error) throw error;
     if (!data) return fail(res, 409, 'This trip has already started');
+    await bookings.setOut(trip.vehicle_id, trip.driver_id);
 
     const ids = requestIdsOf(trip);
     realtime.emitSharedState(trip.id, ids, 'on_the_way', 'in_progress');

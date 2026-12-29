@@ -4,9 +4,9 @@ import toast from 'react-hot-toast';
 import Button from '../common/Button';
 import Input from '../common/Input';
 import { supabase } from '../../services/supabase';
+import { MIN_PASSWORD as MIN } from '../../utils/constants';
 
 const EMPTY = { current: '', next: '', again: '' };
-const MIN = 6; // as on the sign-up page
 
 /** Someone who is signed in chooses a new password. */
 const ChangePassword = ({ email }) => {

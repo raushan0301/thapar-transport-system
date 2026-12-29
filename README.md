@@ -53,6 +53,7 @@ flowchart LR
 - The driver enters each passenger's OTP at pickup, and photographs the car meter at the start and the end.
 - A passenger can tell the driver "I'm ready" or "running late". The driver can mark a passenger as absent.
 - An expired driving licence is shown in red before a driver is assigned.
+- A vehicle or driver is taken only for the time of their trip. A car planned for next week can still go out today.
 
 **Live tracking**
 - Sharing opens 30 minutes before the trip and stops when the trip ends.
@@ -239,8 +240,8 @@ All addresses start with `/api/v1`. Everything except `/health`, `/public` and s
 | --- | --- |
 | `/public` | Totals on the home page |
 | `/users` | Creating and deleting accounts |
-| `/requests` | Confirming a trip or reporting a problem, approvals and expenses of a request |
-| `/trips` | Planning, starting, running and finishing trips, and cancelling a request |
+| `/requests` | Approving or rejecting a request, confirming a trip or reporting a problem, approvals and expenses |
+| `/trips` | Planning, starting, running and finishing trips, which vehicles are free, and cancelling a request |
 | `/driver` | Trips assigned to one request only |
 | `/tracking` | Location updates, live trips and the fleet map |
 | `/maps` | Place search and routes |

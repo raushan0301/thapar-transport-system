@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import PrivateRoute from './PrivateRoute';
 import RoleRoute from './RoleRoute';
@@ -16,6 +16,7 @@ import LandingPage from '../pages/LandingPage';
 // Auth Pages
 const Register = lazyPage(() => import('../pages/auth/Register'));
 const ForgotPassword = lazyPage(() => import('../pages/auth/ForgotPassword'));
+const SetNewPassword = lazyPage(() => import('../components/auth/SetNewPassword'));
 
 // Shared Pages
 const NotFound = lazyPage(() => import('../pages/shared/NotFound'));
@@ -130,7 +131,8 @@ const DashboardRouter = () => {
 };
 
 const AppRoutes = () => {
-  const { user, profile, loading } = useAuth();
+  const { user, profile, loading, settingPassword } = useAuth();
+  const { pathname } = useLocation();
   const role = profile?.role;
 
   // While someone is signing in, fetch the dashboards (about 30 KB) so theirs is ready
@@ -152,6 +154,9 @@ const AppRoutes = () => {
     }, 1500);
     return () => clearTimeout(timer);
   }, [role]);
+
+  // By the link of the "Forgot password" email: first a new password, whatever page was asked for
+  if (user && settingPassword && pathname !== '/developer') return <SetNewPassword />;
 
   return (
     <Routes>

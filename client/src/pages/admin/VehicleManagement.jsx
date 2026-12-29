@@ -19,7 +19,7 @@ const VehicleManagement = () => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [showAssignmentModal, setShowAssignmentModal] = useState(false);
   const [selectedVehicle, setSelectedVehicle] = useState(null);
-  const [assignmentDetails, setAssignmentDetails] = useState(null);
+  const [assignments, setAssignments] = useState([]); // requests this vehicle is given to, the next one first
   const [assignmentLoading, setAssignmentLoading] = useState(false);
   const [hasActiveAssignment, setHasActiveAssignment] = useState(false);
   const [formData, setFormData] = useState({
@@ -134,20 +134,13 @@ const VehicleManagement = () => {
     setSelectedVehicle(vehicle);
     setHasActiveAssignment(false);
 
-    // If vehicle is not available, check if it's because of an active trip
+    // If it is not available, check whether that is because it is out on a trip
     if (!vehicle.is_available) {
-      try {
-        const { count, error } = await supabase
-          .from('transport_requests')
-          .select('*', { count: 'exact', head: true })
-          .eq('vehicle_id', vehicle.id)
-          .eq('current_status', 'vehicle_assigned');
-        
-        if (!error && count > 0) {
-          setHasActiveAssignment(true);
-        }
-      } catch (err) {
-      }
+      const [trips, requests] = await Promise.all([
+        supabase.from('trips').select('id').eq('vehicle_id', vehicle.id).eq('status', 'in_progress'),
+        supabase.from('transport_requests').select('id, legs:trip_legs(id)').eq('vehicle_id', vehicle.id).eq('current_status', 'in_progress'),
+      ]);
+      setHasActiveAssignment(!!trips.data?.length || !!requests.data?.some((r) => !r.legs.length));
     }
 
     // Check if vehicle type is one of the predefined types
@@ -178,16 +171,18 @@ const VehicleManagement = () => {
 
   const fetchAssignmentDetails = async (vehicleId) => {
     setAssignmentLoading(true);
+    setAssignments([]);
     try {
       const { data, error } = await supabase
         .from('transport_requests')
         .select('*, user:users!transport_requests_user_id_fkey(full_name, email, phone)')
         .eq('vehicle_id', vehicleId)
-        .eq('current_status', 'vehicle_assigned')
-        .single();
+        .in('current_status', ['in_progress', 'vehicle_assigned'])
+        .order('date_of_visit')
+        .order('time_of_visit');
 
       if (error) throw error;
-      setAssignmentDetails(data);
+      setAssignments(data);
     } catch (err) {
       toast.error('Failed to fetch assignment details');
     } finally {
@@ -490,8 +485,9 @@ const VehicleManagement = () => {
                 <div className="flex justify-center items-center py-12">
                   <Loader size="lg" />
                 </div>
-              ) : assignmentDetails ? (
-                <div className="space-y-6">
+              ) : assignments.length ? (
+                <div className="space-y-10">{assignments.map((assignmentDetails) => (
+                <div key={assignmentDetails.id} className="space-y-6">
                   {/* Request Information */}
                   <div className="bg-gray-50 rounded-lg p-4">
                     <h3 className="font-semibold text-gray-900 mb-3">Request Information</h3>
@@ -571,9 +567,10 @@ const VehicleManagement = () => {
                     </div>
                   </div>
                 </div>
+                ))}</div>
               ) : (
                 <div className="text-center py-12">
-                  <p className="text-gray-500">No assignment details found</p>
+                  <p className="text-gray-500">No trip is using this vehicle now. It was marked unavailable, or its last trip still waits to be confirmed.</p>
                 </div>
               )}
             </div>

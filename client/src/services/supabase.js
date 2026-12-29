@@ -20,4 +20,19 @@ const patientFetch = async (input, init) => {
   return refused ? response : new Response(null, { status: 503, statusText: 'Try again later' });
 };
 
+// Why the link in an email didn't work, if it didn't. Read first: Supabase clears the address.
+export const linkProblem = new URLSearchParams(window.location.hash.slice(1)).get('error_code');
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, { global: { fetch: patientFetch } });
+
+/**
+ * Someone who opened the link in the "Forgot password" email is signed in, but still has to
+ * choose a new password. Kept for this tab, so that reloading the page doesn't skip that.
+ */
+const RESET = 'ttms-new-password';
+export const mustSetPassword = () => sessionStorage.getItem(RESET) === 'yes';
+export const passwordDone = () => sessionStorage.removeItem(RESET);
+supabase.auth.onAuthStateChange((event) => {
+  if (event === 'PASSWORD_RECOVERY') sessionStorage.setItem(RESET, 'yes');
+  if (event === 'SIGNED_OUT') passwordDone();
+});

@@ -60,6 +60,8 @@ export const NOTIFICATION_TYPES = {
   INFO: 'info',
 };
 
+export const MIN_PASSWORD = 6; // as on the sign-up page and in the sign-in system
+
 // File Upload
 export const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 export const ALLOWED_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'];

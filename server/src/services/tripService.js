@@ -227,21 +227,22 @@ const carLogsOf = async (requestId) => {
     });
 };
 
-// Busy: a shared trip planned or running, or a single (old-style) trip still out on the road.
-// A single trip waiting only for the requester's confirmation is back, so it doesn't count.
+// Busy: out on the road, on a planned trip or on a single (old-style) one. A trip that is only
+// planned takes them for its own time (services/bookings.js), and a single trip waiting only for
+// the requester's confirmation is back, so neither counts.
 const isBusy = async (column, id) => {
     const db = supabaseAdmin;
     const { count: trips } = await db.from('trips').select('id', { count: 'exact', head: true })
-        .eq(column, id).in('status', ['planned', 'in_progress']);
+        .eq(column, id).eq('status', 'in_progress');
     if (trips) return true;
     const { data: requests } = await db.from('transport_requests').select('id').eq(column, id)
-        .in('current_status', ['vehicle_assigned', 'in_progress']);
+        .eq('current_status', 'in_progress');
     if (!requests?.length) return false;
     const shared = await requestsInTrips(requests.map((r) => r.id));
     return requests.some((r) => !shared.has(r.id));
 };
 
-/** Frees a vehicle and driver unless they have another trip planned or running. */
+/** A vehicle and driver are back, unless they are out on another trip. */
 const freeIfIdle = async (vehicleId, driverId) => {
     const db = supabaseAdmin;
     const now = new Date().toISOString();

@@ -40,7 +40,7 @@ const ForgotPassword = () => {
             </div>
             <h2 className="text-2xl font-bold text-gray-900 mb-4">Check your email</h2>
             <p className="text-gray-600 mb-6">
-              We've sent a password reset link to <strong>{email}</strong>
+              If <strong>{email}</strong> has an account, we've sent it a link. Open the link and choose a new password. If it doesn't come, look in the spam folder.
             </p>
             <Link to="/login">
               <Button variant="primary" className="w-full" icon={ArrowLeft}>

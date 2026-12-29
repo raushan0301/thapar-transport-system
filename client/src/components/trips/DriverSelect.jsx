@@ -19,8 +19,11 @@ export const licenceRemark = (driver, tripDate) => {
   return null;
 };
 
-/** Driver list for assigning a trip. Licence problems are shown as remarks only; any driver can still be chosen. */
-const DriverSelect = ({ drivers, value, onChange, tripDate }) => {
+/**
+ * Driver list for assigning a trip. Licence problems are shown as remarks only. taken: drivers
+ * who are not free at that time, { id: why }; they can't be chosen.
+ */
+const DriverSelect = ({ drivers, value, onChange, tripDate, taken = {} }) => {
   const remark = licenceRemark(drivers.find((d) => d.id === value), tripDate);
   return (
     <>
@@ -30,12 +33,13 @@ const DriverSelect = ({ drivers, value, onChange, tripDate }) => {
           const r = licenceRemark(d, tripDate);
           // The red circle shows red even where the browser ignores colours inside a list
           return (
-            <option key={d.id} value={d.id} style={r?.serious ? { color: '#dc2626' } : undefined}>
-              {d.full_name} ({d.phone}){r ? ` ${r.serious ? '🔴' : '⚠️'} ${r.short}` : ''}
+            <option key={d.id} value={d.id} disabled={!!taken[d.id]} style={r?.serious ? { color: '#dc2626' } : undefined}>
+              {d.full_name} ({d.phone}){r ? ` ${r.serious ? '🔴' : '⚠️'} ${r.short}` : ''}{taken[d.id] ? ` (${taken[d.id]})` : ''}
             </option>
           );
         })}
       </SelectBox>
+      {value && taken[value] && <p role="alert" className="mt-2 text-sm font-medium text-red-700">This driver is {taken[value]}. Choose another one.</p>}
       {remark && (
         <p role="alert" className={`mt-2 flex items-start gap-2 text-sm font-medium rounded-lg border p-2.5 ${remark.serious ? 'text-red-700 bg-red-50 border-red-200' : 'text-amber-700 bg-amber-50 border-amber-200'}`}>
           <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />

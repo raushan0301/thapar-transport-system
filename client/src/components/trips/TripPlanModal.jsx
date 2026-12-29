@@ -24,6 +24,7 @@ const TripPlanModal = ({ initialKeys, initialTypes = {}, open, sameRoute = {}, v
   const [order, setOrder] = useState(null); // null = let the planner choose
   const [plan, setPlan] = useState(null);
   const [seatsNote, setSeatsNote] = useState(null);
+  const [taken, setTaken] = useState({ vehicles: {}, drivers: {} }); // not free at the time of this trip
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -42,6 +43,7 @@ const TripPlanModal = ({ initialKeys, initialTypes = {}, open, sameRoute = {}, v
       const res = await planSharedTrip(nextKeys, { order: nextOrder || undefined, vehicleId: nextVehicle || undefined });
       setPlan(res.plan);
       setSeatsNote(res.seats_note);
+      setTaken(res.taken);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -237,27 +239,28 @@ const TripPlanModal = ({ initialKeys, initialTypes = {}, open, sameRoute = {}, v
               <SelectBox aria-label="Vehicle" value={vehicleId} onChange={(e) => setVehicleId(e.target.value)}>
                 <option value="">-- Select a vehicle --</option>
                 {vehicles.map((v) => (
-                  <option key={v.id} value={v.id} disabled={plan && (v.capacity - 1) < plan.peak_seats}>
+                  <option key={v.id} value={v.id} disabled={!!taken.vehicles[v.id] || (plan && (v.capacity - 1) < plan.peak_seats)}>
                     {v.vehicle_number} · {v.vehicle_type} · {v.capacity - 1} seat{v.capacity - 1 === 1 ? '' : 's'}
-                    {plan && (v.capacity - 1) < plan.peak_seats ? ' (too small)' : ''}
+                    {plan && (v.capacity - 1) < plan.peak_seats ? ' (too small)' : taken.vehicles[v.id] ? ` (${taken.vehicles[v.id]})` : ''}
                   </option>
                 ))}
               </SelectBox>
               {plan && <p className="text-xs text-gray-500 mt-1">Needs {plan.peak_seats} seat{plan.peak_seats === 1 ? '' : 's'} at most{seats ? `; this vehicle has ${seats.capacity - 1}` : ''}.</p>}
-              {!vehicles.length && <p className="text-xs text-red-600 mt-1">No vehicle is free right now.</p>}
+              {vehicleId && taken.vehicles[vehicleId] && <p role="alert" className="text-sm font-medium text-red-700 mt-1">This vehicle is {taken.vehicles[vehicleId]}. Choose another one.</p>}
+              {vehicles.every((v) => taken.vehicles[v.id]) && <p className="text-xs text-red-600 mt-1">No vehicle is free at this time.</p>}
               {seatsNote && <p className="text-xs text-red-600 mt-1">{seatsNote}</p>}
             </div>
             <div>
               <label className="block text-base font-semibold text-gray-900 mb-1.5">Driver <span className="text-red-500">*</span></label>
-              <DriverSelect drivers={drivers} value={driverId} onChange={setDriverId} tripDate={lastDay} />
-              {!drivers.length && <p className="text-xs text-red-600 mt-1">No available driver with an app account.</p>}
+              <DriverSelect drivers={drivers} value={driverId} onChange={setDriverId} tripDate={lastDay} taken={taken.drivers} />
+              {drivers.every((d) => taken.drivers[d.id]) && <p className="text-xs text-red-600 mt-1">No driver with an app account is free at this time.</p>}
             </div>
           </div>
         </div>
 
         <div className="p-5 border-t border-gray-200 flex justify-end gap-3">
           <Button variant="outline" onClick={onClose}>Close</Button>
-          <Button variant="primary" onClick={create} disabled={saving || busy || !plan || !!error}>
+          <Button variant="primary" onClick={create} disabled={saving || busy || !plan || !!error || !!taken.vehicles[vehicleId] || !!taken.drivers[driverId]}>
             {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Check className="w-4 h-4 mr-2" />}
             Assign Vehicle
           </Button>

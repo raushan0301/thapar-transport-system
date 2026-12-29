@@ -39,18 +39,6 @@ const currentRatePerKm = async (db) => {
     return Number.isFinite(rate) ? rate : 10;
 };
 
-const freeDriverAndVehicle = async (db, trip) => {
-    const now = new Date().toISOString();
-    if (trip.vehicle_id) {
-        const { error } = await db.from('vehicles').update({ is_available: true, updated_at: now }).eq('id', trip.vehicle_id);
-        if (error) throw error;
-    }
-    if (trip.driver_id) {
-        const { error } = await db.from('drivers').update({ is_available: true, assigned_vehicle_id: null, updated_at: now }).eq('id', trip.driver_id);
-        if (error) throw error;
-    }
-};
-
 // Requester confirms: work out the bill, close the trip, free the driver and vehicle
 const confirmTrip = async (db, trip) => {
     const rate = await currentRatePerKm(db);
@@ -80,7 +68,8 @@ const confirmTrip = async (db, trip) => {
     // A request on a shared trip: the trip freed its car and driver when it ended
     const { count: sharedLegs } = await db.from('trip_legs').select('id', { count: 'exact', head: true })
         .eq('request_id', data.id).neq('status', 'cancelled');
-    if (!sharedLegs) await freeDriverAndVehicle(db, data);
+    // (asked for here, because tripService needs this file too)
+    if (!sharedLegs) await require('../services/tripService').freeIfIdle(data.vehicle_id, data.driver_id);
 
     const driverUid = await driverUserId(db, data);
     const admins = await usersWithRole(db, 'admin');
@@ -126,4 +115,4 @@ const disputeTrip = async (db, trip, note) => {
     return data;
 };
 
-module.exports = { notifyTripFinished, confirmTrip, disputeTrip, freeDriverAndVehicle };
+module.exports = { notifyTripFinished, confirmTrip, disputeTrip };

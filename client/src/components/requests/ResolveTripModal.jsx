@@ -195,8 +195,12 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
 
       // A planned trip freed its car and driver when it ended; they may be on another trip by now
       if (!sharedLegs) {
+        // They may be out on another trip by now
+        const { data: out } = await supabase.from('trips').select('vehicle_id, driver_id').eq('status', 'in_progress');
+        const isOut = (column, id) => (out || []).some((t) => t[column] === id);
+
         // Mark vehicle as available
-        const { error: vehicleError } = await supabase
+        const { error: vehicleError } = isOut('vehicle_id', request.vehicle_id) ? {} : await supabase
           .from('vehicles')
           .update({
             is_available: true,
@@ -207,7 +211,7 @@ const ResolveTripModal = ({ request, onClose, onDone }) => {
         if (vehicleError) throw vehicleError;
 
         // Mark driver as available if registered
-        if (request.driver_id) {
+        if (request.driver_id && !isOut('driver_id', request.driver_id)) {
           const { error: driverError } = await supabase
             .from('drivers')
             .update({

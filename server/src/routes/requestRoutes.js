@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { supabaseAdmin } = require('../config/database');
 const { verifyToken } = require('../middleware/auth');
-const { loadInvolved } = require('../utils/tripHelpers');
+const { fail, isTripHead, loadInvolved } = require('../utils/tripHelpers');
 const { confirmTrip, disputeTrip } = require('../utils/tripCompletion');
 const { carLogsOf } = require('../services/tripService');
 
@@ -64,6 +64,78 @@ router.get('/:requestId/expenses', async (req, res) => {
         });
     } catch (err) {
         return res.status(500).json({ success: false, message: err.message || 'Failed to load fuel and charges' });
+    }
+});
+
+// Who decides at which step, and where an approved request goes next. The Admin can only turn
+// down a request that waits for a vehicle: giving it one is the approval.
+const DECIDES = {
+    head: { at: ['pending_head'], next: 'pending_registrar', name: 'your department head' },
+    registrar: { at: ['pending_registrar'], next: 'approved_awaiting_vehicle', name: 'the Registrar' },
+    admin: { at: ['pending_vehicle', 'approved_awaiting_vehicle'], next: null, name: 'the Transport Office' },
+};
+const NEXT = {
+    pending_registrar: { role: 'registrar', title: 'New Request for Approval', type: 'new_request', text: 'has been approved by the Head and is waiting for your approval.', then: 'It now goes to the Registrar.' },
+    approved_awaiting_vehicle: { role: 'admin', title: 'Vehicle Assignment Pending', type: 'info', text: 'has been approved by the Registrar. Please assign a vehicle.', then: 'The Transport Office will assign a vehicle.' },
+};
+
+// POST /api/v1/requests/:requestId/decision  { action: 'approved' | 'rejected', comment }
+// The request moves on first, and only from the step it is waiting at. So a request that was
+// cancelled or decided meanwhile is refused, and nothing is written in its history.
+router.post('/:requestId/decision', async (req, res) => {
+    try {
+        const { action } = req.body || {};
+        const comment = String(req.body?.comment || '').trim().slice(0, 1000);
+        const role = req.profile.role;
+        const step = DECIDES[role];
+        if (!step || !['approved', 'rejected'].includes(action) || (action === 'approved' && !step.next)) return fail(res, 403, 'You cannot decide on this request');
+        if (action === 'rejected' && !comment) return fail(res, 400, 'Please write why it is rejected');
+
+        const db = supabaseAdmin;
+        const { data: request, error } = await db.from('transport_requests')
+            .select('id, request_number, user_id, head_id, custom_head_email, current_status, updated_at').eq('id', req.params.requestId).maybeSingle();
+        if (error) throw error;
+        if (!request) return fail(res, 404, 'Request not found');
+        if (role === 'head' && !isTripHead(req.profile, request)) return fail(res, 403, 'This request was not sent to you');
+        const before = request.current_status;
+        if (!step.at.includes(before)) {
+            return fail(res, 409, before === 'cancelled' ? 'This request has been cancelled, so it can no longer be decided.' : 'This request is no longer waiting for you.');
+        }
+
+        const now = new Date().toISOString();
+        const { data: moved, error: moveError } = await db.from('transport_requests')
+            .update({ current_status: action === 'approved' ? step.next : 'rejected', updated_at: now })
+            .eq('id', request.id).eq('current_status', before).select('id, current_status').maybeSingle();
+        if (moveError) throw moveError;
+        if (!moved) return fail(res, 409, 'This request has just changed. Refresh the page and check it.');
+
+        const { error: logError } = await db.from('approvals').insert([{
+            request_id: request.id, approver_id: req.user.id, approver_role: role, action, comment: comment || null, approved_at: now,
+        }]);
+        if (logError) {
+            // Never a decision without a record of who made it
+            await db.from('transport_requests').update({ current_status: before, updated_at: request.updated_at }).eq('id', request.id).eq('current_status', moved.current_status);
+            throw logError;
+        }
+
+        const next = NEXT[moved.current_status];
+        const { data: waiting } = next ? await db.from('users').select('id').eq('role', next.role) : { data: [] };
+        await db.from('notifications').insert([
+            {
+                user_id: request.user_id,
+                title: action === 'approved' ? 'Request Approved' : 'Request Rejected',
+                message: `Your request ${request.request_number} was ${action} by ${step.name}. ${action === 'approved' ? next.then : `Reason: ${comment}`}`,
+                type: action === 'approved' ? 'approval' : 'rejection',
+                related_request_id: request.id,
+            },
+            ...(waiting || []).map((u) => ({
+                user_id: u.id, title: next.title, message: `Request ${request.request_number} ${next.text}`, type: next.type, related_request_id: request.id,
+            })),
+        ]);
+        return res.json({ success: true, message: `Request ${request.request_number} ${action}` });
+    } catch (err) {
+        console.error('Error saving a decision:', err);
+        return fail(res, 500, 'The decision could not be saved. Please try again.');
     }
 });
 

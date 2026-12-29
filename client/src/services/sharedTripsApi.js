@@ -7,6 +7,8 @@ import { tripChanged } from '../utils/tripEvents';
 export const fetchOpenJourneys = () => send('GET', '/trips/open');
 export const planSharedTrip = (legs, { order, vehicleId } = {}) =>
   send('POST', '/trips/plan', { legs, order, vehicle_id: vehicleId }).then((d) => d);
+// Vehicles and drivers that can't be used at the time of a request: { vehicles: { id: why }, drivers: { id: why } }
+export const fetchTaken = (requestId) => send('GET', `/trips/taken?request_id=${requestId}`).then((d) => d.taken);
 export const createSharedTrip = ({ legs, order, vehicleId, driverId, tripTypes }) =>
   send('POST', '/trips', { legs, order, vehicle_id: vehicleId, driver_id: driverId, trip_types: tripTypes });
 export const removeTripLeg = (tripId, legId, reason) => send('POST', `/trips/${tripId}/remove-leg`, { leg_id: legId, reason });

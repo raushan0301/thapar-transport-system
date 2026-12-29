@@ -16,12 +16,12 @@ import BottomBar from '../common/BottomBar';
  * page itself has the full confirm box (TripReview), so nothing is shown over it.
  */
 const PendingConfirmation = () => {
-  const { user, profile } = useAuth();
+  const { user, profile, settingPassword } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [trips, setTrips] = useState([]);
   const [later, setLater] = useState([]); // ids the person put off for now
-  const enabled = Boolean(user?.id && profile && profile.role !== 'driver' && !needsDepartment(profile));
+  const enabled = Boolean(user?.id && profile && !settingPassword && profile.role !== 'driver' && !needsDepartment(profile));
 
   const load = useCallback(async () => {
     if (!enabled) { setTrips([]); return; }

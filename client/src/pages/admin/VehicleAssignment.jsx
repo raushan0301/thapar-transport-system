@@ -7,7 +7,7 @@ import Button from '../../components/common/Button';
 import Loader from '../../components/common/Loader';
 import { supabase } from '../../services/supabase';
 import { formatDate } from '../../utils/helpers';
-import { createNotification } from '../../services/requestService';
+import { createNotification, decideRequest } from '../../services/requestService';
 import { AlertTriangle, Truck, Search, X, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
@@ -17,7 +17,7 @@ import TripTypeChoice from '../../components/requests/TripTypeChoice';
 import DriverSelect from '../../components/trips/DriverSelect';
 import TripPlanModal from '../../components/trips/TripPlanModal';
 import ReturnChoiceModal from '../../components/trips/ReturnChoiceModal';
-import { fetchOpenJourneys } from '../../services/sharedTripsApi';
+import { fetchOpenJourneys, fetchTaken } from '../../services/sharedTripsApi';
 
 const VehicleAssignment = () => {
   
@@ -33,6 +33,7 @@ const VehicleAssignment = () => {
   const [selectedDriver, setSelectedDriver] = useState('');
   const [tripType, setTripType] = useState('official');
   const [assigning, setAssigning] = useState(false);
+  const [taken, setTaken] = useState(null); // not free at the time of the selected request
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [rejecting, setRejecting] = useState(false);
@@ -53,35 +54,16 @@ const VehicleAssignment = () => {
     }
     setRejecting(true);
     try {
-      const { error: approvalError } = await supabase.from('approvals').insert([{
-        request_id: rejectTarget.id,
-        approver_id: user.id,
-        approver_role: 'admin',
-        action: 'rejected',
-        comment: rejectReason.trim(),
-        approved_at: new Date().toISOString(),
-      }]);
-      if (approvalError) throw approvalError;
-
-      const { error: updateError } = await supabase
-        .from('transport_requests')
-        .update({ current_status: 'rejected', updated_at: new Date().toISOString() })
-        .eq('id', rejectTarget.id);
-      if (updateError) throw updateError;
-
-      await createNotification({
-        user_id: rejectTarget.user_id,
-        title: 'Request Rejected by Admin',
-        message: `Your transport request ${rejectTarget.request_number} has been rejected. Reason: ${rejectReason.trim()}`,
-        type: 'rejection',
-        related_request_id: rejectTarget.id,
-      });
+      await decideRequest(rejectTarget.id, 'rejected', rejectReason.trim());
 
       toast.success('Request rejected');
       setRejectTarget(null);
       fetchData();
     } catch (err) {
-      toast.error(`Failed to reject request: ${err.message}`);
+      toast.error(err.message);
+      if (err.offline) return; // the window stays open, with what was typed
+      setRejectTarget(null);
+      fetchData(); // it has probably moved on
     } finally {
       setRejecting(false);
     }
@@ -131,11 +113,10 @@ const VehicleAssignment = () => {
         });
       }
 
-      // Fetch available drivers
+      // All drivers and vehicles: which of them are free depends on the time of the trip
       const { data: driversData, error: driversError } = await supabase
         .from('drivers')
         .select('*')
-        .eq('is_available', true)
         .not('user_id', 'is', null) // only drivers with an app account: they start trips with the OTP
         .order('full_name', { ascending: true });
 
@@ -144,11 +125,9 @@ const VehicleAssignment = () => {
         throw driversError;
       }
 
-      // Fetch available vehicles
       const { data: vehiclesData, error: vehiclesError } = await supabase
         .from('vehicles')
         .select('*')
-        .eq('is_available', true)
         .order('vehicle_number', { ascending: true });
 
       if (vehiclesError && vehiclesError.code !== '42P01' && vehiclesError.code !== 'PGRST205') {
@@ -177,12 +156,19 @@ const VehicleAssignment = () => {
   };
 
   // The car and driver only, without stops
-  const askCarOnly = (request) => {
+  const askCarOnly = async (request) => {
     setSelectedRequest(request);
     setSelectedVehicle('');
     setSelectedDriver('');
     setTripType(request.trip_type || 'official');
+    setTaken(null);
     setShowModal(true);
+    try {
+      setTaken(await fetchTaken(request.id));
+    } catch (err) {
+      setShowModal(false);
+      toast.error(`Could not check which vehicles are free: ${err.message}. Please try again.`);
+    }
   };
 
   const hasPlaces = (request) => request?.pickup_lat != null && request?.destination_lat != null;
@@ -217,7 +203,7 @@ const VehicleAssignment = () => {
   // After a trip on the same route was cancelled: everyone on it, planned again with the new request
   const replanTogether = async (keys) => {
     setPlanKeys(null);
-    await fetchData(); // its vehicle and driver are free again
+    await fetchData();
     const data = await journeys.current?.catch(() => null);
     const waiting = keys.filter((k) => data?.open.some((l) => l.key === k));
     if (waiting.length === keys.length) setPlanKeys(keys);
@@ -269,12 +255,21 @@ const VehicleAssignment = () => {
         updated_at: new Date().toISOString(),
       };
 
-      const { error: updateError } = await supabase
+      // Only while it still waits for a vehicle: it may have been cancelled meanwhile
+      const { data: updated, error: updateError } = await supabase
         .from('transport_requests')
         .update(updatePayload)
-        .eq('id', selectedRequest.id);
+        .eq('id', selectedRequest.id)
+        .in('current_status', ['pending_vehicle', 'approved_awaiting_vehicle'])
+        .select('id');
 
       if (updateError) throw updateError;
+      if (!updated?.length) {
+        toast.error('This request is no longer waiting for a vehicle');
+        setShowModal(false);
+        fetchData();
+        return;
+      }
 
       // Create approval record for vehicle assignment
       const { error: approvalError } = await supabase
@@ -290,30 +285,12 @@ const VehicleAssignment = () => {
 
       if (approvalError) console.error('Error recording assignment:', approvalError);
 
-      // Update vehicle to mark as unavailable
-      const { error: vehicleError } = await supabase
-        .from('vehicles')
-        .update({
-          is_available: false,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', selectedVehicle);
-
-      if (vehicleError) throw vehicleError;
-      
-      // Update driver to mark as unavailable in DB if it's a registered driver
-      if (finalDriverId) {
-          const { error: driverError } = await supabase
-            .from('drivers')
-            .update({
-              is_available: false,
-              assigned_vehicle_id: selectedVehicle,
-              updated_at: new Date().toISOString()
-            })
-            .eq('id', finalDriverId);
-            
-          if (driverError) throw driverError;
-      }
+      // Shown on the driver's page. The car and driver are marked as out when the trip starts
+      const { error: driverError } = await supabase
+        .from('drivers')
+        .update({ assigned_vehicle_id: selectedVehicle, updated_at: new Date().toISOString() })
+        .eq('id', finalDriverId);
+      if (driverError) throw driverError;
 
       // Notify the requester
       await createNotification({
@@ -506,7 +483,7 @@ const VehicleAssignment = () => {
 
               {vehicles.length > 0 && !fits(selectedRequest) && (
                 <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                  No free vehicle has enough seats for {selectedRequest?.number_of_persons} people. One seat of each vehicle is the driver's.
+                  No vehicle has enough seats for {selectedRequest?.number_of_persons} people. One seat of each vehicle is the driver's.
                 </p>
               )}
 
@@ -516,7 +493,7 @@ const VehicleAssignment = () => {
                   Select Vehicle <span className="text-red-500">*</span>
                 </label>
                 {vehicles.length === 0 ? (
-                  <p className="text-red-500 text-sm">No available vehicles</p>
+                  <p className="text-red-500 text-sm">There are no vehicles yet</p>
                 ) : (
                   <SelectBox
                     aria-label="Vehicle"
@@ -525,8 +502,8 @@ const VehicleAssignment = () => {
                   >
                     <option value="">-- Select a vehicle --</option>
                     {vehicles.map((vehicle) => (
-                      <option key={vehicle.id} value={vehicle.id}>
-                        {vehicle.vehicle_number} - {vehicle.vehicle_type} (Capacity: {vehicle.capacity})
+                      <option key={vehicle.id} value={vehicle.id} disabled={!!taken?.vehicles[vehicle.id]}>
+                        {vehicle.vehicle_number} - {vehicle.vehicle_type} (Capacity: {vehicle.capacity}){taken?.vehicles[vehicle.id] ? `, ${taken.vehicles[vehicle.id]}` : ''}
                       </option>
                     ))}
                   </SelectBox>
@@ -546,12 +523,13 @@ const VehicleAssignment = () => {
                       value={selectedDriver}
                       onChange={setSelectedDriver}
                       tripDate={selectedRequest?.date_of_visit}
+                      taken={taken?.drivers}
                     />
                     <p className="text-xs text-gray-500 mt-2">The driver starts the trip in the app with the requester's OTP.</p>
                   </>
                 ) : (
                   <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                    No drivers with an app account are free right now. A driver shows here once they have a driver account in User Management and are linked to their driver record.
+                    There are no drivers with an app account. A driver shows here once they have a driver account in User Management and are linked to their driver record.
                   </p>
                 )}
               </div>
@@ -575,7 +553,7 @@ const VehicleAssignment = () => {
               </button>
               <button
                 onClick={handleAssignVehicle}
-                disabled={assigning || !selectedVehicle || !selectedDriver}
+                disabled={assigning || !taken || !selectedVehicle || !selectedDriver}
                 className="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors flex items-center space-x-2"
               >
                 {assigning ? (

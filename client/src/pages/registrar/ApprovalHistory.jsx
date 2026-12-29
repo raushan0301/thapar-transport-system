@@ -7,7 +7,7 @@ import Badge, { StatusBadge } from '../../components/common/Badge';
 import { SkeletonTable } from '../../components/common/Skeleton';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabase';
-import { formatDate, formatTime } from '../../utils/helpers';
+import { formatDate, formatTimeOnly } from '../../utils/helpers';
 import { History, Eye } from 'lucide-react';
 import { mainPurpose } from '../../utils/driverLog';
 import Pagination from '../../components/common/Pagination';
@@ -179,7 +179,7 @@ const ApprovalHistory = () => {
                     </td>
                     <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-500">
                       <div>{formatDate(approval.approved_at)}</div>
-                      <div className="text-xs text-gray-400">{formatTime(approval.approved_at)}</div>
+                      <div className="text-xs text-gray-400">{formatTimeOnly(approval.approved_at)}</div>
                     </td>
                     <td className="px-4 py-4 whitespace-nowrap text-sm">
                       <Button

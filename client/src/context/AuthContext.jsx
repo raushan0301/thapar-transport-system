@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
-import { supabase } from '../services/supabase';
+import { linkProblem, mustSetPassword, passwordDone, supabase } from '../services/supabase';
 import toast from 'react-hot-toast';
 import { accessToken, savedUser } from '../services/session';
 import { getCachedProfile, setCachedProfile } from '../utils/profileCache';
@@ -19,6 +19,7 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [settingPassword, setSettingPassword] = useState(mustSetPassword); // came by the reset link
   const profileRequest = useRef(null); // { userId, promise }
   const personId = useRef(null);       // who is signed in now, for answers that arrive late
   const signingIn = useRef(null);
@@ -41,7 +42,8 @@ export const AuthProvider = ({ children }) => {
     };
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_IN' && session?.user) {
+      if (event === 'PASSWORD_RECOVERY') setSettingPassword(true);
+      if (['SIGNED_IN', 'PASSWORD_RECOVERY'].includes(event) && session?.user) {
         keepUser(session.user);
         // Deferred because Supabase holds its auth lock while this callback runs, so
         // a query made directly in here would block every other request.
@@ -68,10 +70,15 @@ export const AuthProvider = ({ children }) => {
         renewalDue.current = false;
         if (!leaving.current) toast.error('Your sign-in has ended. Please sign in again.', { id: 'auth', duration: 8000 });
         setCachedProfile(null);
+        setSettingPassword(false);
         setUser(null);
         setProfile(null);
       }
     });
+
+    if (linkProblem) {
+      toast.error('This link has expired or was used before. Please ask for a new one with "Forgot password?".', { id: 'link', duration: 10000 });
+    }
 
     async function init() {
       try {
@@ -88,6 +95,7 @@ export const AuthProvider = ({ children }) => {
         const person = session?.user || savedUser();
         if (person && mounted) {
           renewalDue.current = !session?.user;
+          setSettingPassword(mustSetPassword()); // the link may have been read before this page listened
           keepUser(person);
           const request = loadProfile(person.id);
 
@@ -298,6 +306,8 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const passwordIsSet = () => { passwordDone(); setSettingPassword(false); };
+
   const refreshProfile = async () => {
     if (!user?.id) return;
     await loadProfile(user.id);
@@ -312,6 +322,8 @@ export const AuthProvider = ({ children }) => {
     signOut,
     loggingOut,
     resetPassword,
+    settingPassword,
+    passwordIsSet,
     refreshProfile,
   };
 

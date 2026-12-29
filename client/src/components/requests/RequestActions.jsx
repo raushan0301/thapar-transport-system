@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { supabase } from '../../services/supabase';
-import { createNotification, notifyAdmins, notifyRegistrars } from '../../services/requestService';
+import { decideRequest } from '../../services/requestService';
 import Button from '../common/Button';
 import { Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -52,87 +51,15 @@ const RequestActions = ({ request, onActionComplete }) => {
 
         setActionLoading(true);
         try {
-            let nextStatus;
-            let actionType = 'approved';
-            let notificationTitle;
-            let notificationMessage;
-            let logComment = comment.trim();
-
-            // Determine status changes and notifications based on modalType
-            if (modalType === 'reject') {
-                nextStatus = 'rejected';
-                actionType = 'rejected';
-                notificationTitle = `Request Rejected by ${role.charAt(0).toUpperCase() + role.slice(1)}`;
-                notificationMessage = `Your transport request has been rejected. Reason: ${comment}`;
-            } else if (modalType === 'approve_head') {
-                nextStatus = 'pending_registrar';
-                notificationTitle = 'Request Approved by Head';
-                notificationMessage = 'Your transport request has been approved and forwarded to the Registrar.';
-            } else if (modalType === 'approve_registrar') {
-                nextStatus = 'approved_awaiting_vehicle';
-                notificationTitle = 'Request Approved by Registrar';
-                notificationMessage = 'Your transport request has been approved by the Registrar and is awaiting vehicle assignment.';
-            }
-
-            // Create approval record
-            const { error: approvalError } = await supabase
-                .from('approvals')
-                .insert([{
-                    request_id: request.id,
-                    approver_id: user.id,
-                    approver_role: role,
-                    action: actionType,
-                    comment: logComment || null,
-                    approved_at: new Date().toISOString(),
-                }]);
-
-            if (approvalError) throw approvalError;
-
-            // Update request status
-            const { error: updateError } = await supabase
-                .from('transport_requests')
-                .update({
-                    current_status: nextStatus,
-                    updated_at: new Date().toISOString(),
-                })
-                .eq('id', request.id);
-
-            if (updateError) throw updateError;
-
-            // Notify the requester
-            await createNotification({
-                user_id: request.user_id,
-                title: notificationTitle,
-                message: notificationMessage,
-                type: actionType === 'approved' ? 'approval' : 'rejection',
-                related_request_id: request.id
-            });
-
-            // Route-specific notifications
-            if (modalType === 'approve_head') {
-                await notifyRegistrars({
-                    title: 'New Request for Approval',
-                    message: `Transport request ${request.request_number} has been approved by Head and is awaiting your approval.`,
-                    type: 'new_request',
-                    related_request_id: request.id
-                });
-            } else if (modalType === 'approve_registrar') {
-                await notifyAdmins({
-                    title: 'Vehicle Assignment Pending',
-                    message: `Request ${request.request_number} has been approved by Registrar. Please assign a vehicle.`,
-                    type: 'info',
-                    related_request_id: request.id
-                });
-            }
-
-            toast.success(`Request successfully processed!`);
-            setShowModal(false);
-            if (onActionComplete) onActionComplete();
+            toast.success((await decideRequest(request.id, modalType === 'reject' ? 'rejected' : 'approved', comment.trim())).message);
         } catch (err) {
-            toast.error(`Failed to process action: ${err.message}`);
+            toast.error(err.message);
+            if (err.offline) return; // the window stays open, with what was typed
         } finally {
             setActionLoading(false);
         }
+        setShowModal(false);
+        onActionComplete?.(); // also after a refusal: the request has probably moved on
     };
 
     return (

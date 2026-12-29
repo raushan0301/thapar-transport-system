@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { supabaseAdmin, supabase } = require('../config/database');
+const { supabaseAdmin } = require('../config/database');
 
 const TRIP_FIELDS = '*, user:users!transport_requests_user_id_fkey(full_name, email, phone, department, designation)';
 
@@ -13,8 +13,9 @@ const logger = require('../utils/logger');
 
 /**
  * GET /api/v1/driver/trips?user_id=xxx
- * Returns all trips assigned to a driver, using service role to bypass RLS.
- * Also returns requester details joined from users table.
+ * Every request assigned to a driver, with the requester's details. Only for that driver, the
+ * Admin and the Registrar. A driver is known by the account the Admin linked to their driver
+ * record, never by name or phone: anyone can change those on their own profile.
  */
 router.get('/trips', async (req, res) => {
     try {
@@ -22,63 +23,25 @@ router.get('/trips', async (req, res) => {
         if (!user_id) {
             return res.status(400).json({ success: false, message: 'user_id required' });
         }
-
-        // IDOR Protection
-        const isManager = ['admin', 'registrar', 'head'].includes(req.profile?.role);
-        if (user_id !== req.user.id && !isManager) {
+        const own = user_id === req.user.id;
+        if (own ? req.profile?.role !== 'driver' : !['admin', 'registrar'].includes(req.profile?.role)) {
             return res.status(403).json({ success: false, message: 'Unauthorized' });
         }
 
-        const db = supabaseAdmin || supabase;
-
-        // verifyToken has already loaded the caller's own profile
-        let userProfile = req.profile;
-        if (user_id !== req.user.id) {
-            ({ data: userProfile } = await db.from('users').select('*').eq('id', user_id).maybeSingle());
-        }
-
         // The database is far from this server, so everything is asked for at once
-        const none = { data: [] };
-        const [driverResult, linkedTrips, namedTrips, notified] = await Promise.all([
+        const db = supabaseAdmin;
+        const [person, driverResult, linkedTrips] = await Promise.all([
+            own ? { data: req.profile } : db.from('users').select('*').eq('id', user_id).maybeSingle(),
             db.from('drivers').select('*, vehicle:vehicles(*)').eq('user_id', user_id).maybeSingle(),
             db.from('transport_requests')
                 .select(`${TRIP_FIELDS}, driver:drivers!inner(user_id)`)
                 .eq('driver.user_id', user_id),
-            userProfile?.full_name
-                ? db.from('transport_requests').select(TRIP_FIELDS).ilike('driver_name', `%${userProfile.full_name}%`)
-                : none,
-            db.from('notifications')
-                .select(`request:transport_requests(${TRIP_FIELDS})`)
-                .eq('user_id', user_id)
-                .not('related_request_id', 'is', null)
         ]);
-
-        // Driver accounts not linked by user_id are matched by name or phone instead
-        let driverRecord = driverResult.data;
-        let matchedTrips = none;
-        if (!driverRecord && userProfile) {
-            ({ data: driverRecord } = await db.from('drivers')
-                .select('*, vehicle:vehicles(*)')
-                .or(`full_name.ilike.%${userProfile.full_name}%,phone.eq.${userProfile.phone || 'none'}`)
-                .maybeSingle());
-
-            if (driverRecord) {
-                matchedTrips = await db.from('transport_requests').select(TRIP_FIELDS).eq('driver_id', driverRecord.id);
-            }
-        }
-
-        const failed = [linkedTrips, namedTrips, notified, matchedTrips].find(result => result.error);
+        const failed = [person, driverResult, linkedTrips].find((result) => result.error);
         if (failed) throw failed.error;
+        const userProfile = person.data;
 
-        const tripMap = new Map();
-        [
-            ...linkedTrips.data.map(({ driver, ...trip }) => trip),
-            ...namedTrips.data,
-            ...matchedTrips.data,
-            ...notified.data.map(n => n.request).filter(Boolean)
-        ].forEach(trip => tripMap.set(trip.id, trip));
-
-        const allTrips = Array.from(tripMap.values()).sort((a, b) => {
+        const allTrips = linkedTrips.data.map(({ driver, ...trip }) => trip).sort((a, b) => {
             const active = (t) => ['in_progress', 'vehicle_assigned'].includes(t.current_status);
             if (active(a) && !active(b)) return -1;
             if (!active(a) && active(b)) return 1;
@@ -90,7 +53,7 @@ router.get('/trips', async (req, res) => {
         res.json({
             success: true,
             trips: allTrips.map((t) => ({ ...t, in_shared_trip: shared.has(t.id) })),
-            driver: driverRecord,
+            driver: driverResult.data,
             profile: userProfile && {
                 full_name: userProfile.full_name,
                 phone: userProfile.phone,
@@ -111,6 +74,7 @@ router.get('/trips', async (req, res) => {
 
 const { fail, checkOtp, readNumber, requirePhoto } = require('../utils/tripHelpers');
 const { isInTrip, requestsInTrips } = require('../services/tripService');
+const { stillOut, setOut } = require('../services/bookings');
 
 // The trip, if the caller is the driver assigned to it and it is in one of `statuses`
 const loadMyTrip = async (req, res, requestId, statuses) => {
@@ -167,6 +131,8 @@ router.post('/start-trip', upload.single('photo'), async (req, res) => {
         const opening = readNumber(req.body.opening_meter);
         if (opening === null || opening < 0) return fail(res, 400, 'Please enter the opening meter reading');
         if (!requirePhoto(res, req.file, 'opening meter')) return;
+        const out = await stillOut(trip.vehicle_id, trip.driver_id);
+        if (out) return fail(res, 409, out);
 
         const photo = await uploadFile(req.file, 'trip-meters');
         const now = new Date().toISOString();
@@ -184,6 +150,7 @@ router.post('/start-trip', upload.single('photo'), async (req, res) => {
             .maybeSingle();
         if (error) throw error;
         if (!data) return fail(res, 409, 'This trip has already started');
+        await setOut(data.vehicle_id, data.driver_id);
 
         realtime.emitTripState(data.id, 'on_trip', 'in_progress');
         await tellRequester(data, 'Your Trip Has Started',
