@@ -19,7 +19,7 @@ const KEEP_DAYS = 30;
 const PAGE = 1000;
 const RETRY_MS = 60 * 60 * 1000;
 const LEFT_OUT = ['trip_locations'];
-const NAME = /^\d{4}-\d{2}-\d{2}\.ndjson\.gz$/;
+const NAME = /^\d{4}-\d{2}-\d{2}(_\d{6})?\.ndjson\.gz$/; // with the time if it was made by hand
 const pack = promisify(gzip);
 
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -41,11 +41,13 @@ const tables = async () => {
 const list = async () => {
     const { data, error } = await files().list('', { limit: 1000, sortBy: { column: 'name', order: 'desc' } });
     if (error) throw error;
-    return data.filter((f) => NAME.test(f.name)).map((f) => ({ name: f.name, day: f.name.slice(0, 10), size: f.metadata?.size ?? null, made_at: f.updated_at }));
+    return data.filter((f) => NAME.test(f.name))
+        .map((f) => ({ name: f.name, day: f.name.slice(0, 10), size: f.metadata?.size ?? null, made_at: f.updated_at }))
+        .sort((a, b) => String(b.made_at).localeCompare(String(a.made_at)));
 };
 
-/** Makes today's backup, or makes it again. */
-const make = async () => {
+/** Makes a backup. One made by hand never replaces the day's own, which may hold what was lost since. */
+const make = async ({ byHand = false } = {}) => {
     const parts = [];
     const counts = {};
     for (const { name, column } of await tables()) {
@@ -67,12 +69,15 @@ const make = async () => {
     }
     parts.push(await pack(`${JSON.stringify({ made_at: new Date().toISOString(), counts })}\n`));
 
-    const name = `${today()}.ndjson.gz`;
+    const time = byHand ? `_${new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata' }).replace(/:/g, '')}` : '';
+    const name = `${today()}${time}.ndjson.gz`;
     const file = Buffer.concat(parts);
     const { error } = await files().upload(name, file, { contentType: 'application/gzip', upsert: true });
     if (error) throw error;
 
-    const old = (await list()).slice(KEEP_DAYS).map((f) => f.name);
+    const kept = await list();
+    const days = [...new Set(kept.map((f) => f.day))].sort().slice(-KEEP_DAYS);
+    const old = kept.filter((f) => !days.includes(f.day)).map((f) => f.name);
     if (old.length) {
         const { error: removeError } = await files().remove(old);
         if (removeError) logger.error('Old backups could not be removed:', removeError.message);
@@ -87,6 +92,13 @@ const link = async (name) => {
     return data.signedUrl;
 };
 
+/** The file itself. */
+const read = async (name) => {
+    const { data, error } = await files().download(name);
+    if (error) throw error;
+    return Buffer.from(await data.arrayBuffer());
+};
+
 let doneFor = null; // the day that has its backup
 let retryAt = 0;
 let running = false;
@@ -97,7 +109,7 @@ const daily = async () => {
     if (running || doneFor === day || Date.now() < retryAt) return;
     running = true;
     try {
-        if (!(await list()).some((f) => f.day === day)) {
+        if (!(await list()).some((f) => f.name === `${day}.ndjson.gz`)) {
             const made = await make();
             logger.info(`Backup ${made.name}: ${made.rows} rows, ${Math.round(made.size / 1024)} KB`);
         }
@@ -110,4 +122,4 @@ const daily = async () => {
     }
 };
 
-module.exports = { NAME, KEEP_DAYS, list, make, link, daily };
+module.exports = { NAME, KEEP_DAYS, list, make, link, read, daily };

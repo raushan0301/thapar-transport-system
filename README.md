@@ -191,7 +191,7 @@ Open http://localhost:3000.
 
 ## Database
 
-The changes are in `database/migrations`. The numbered files (`001` to `019`) are run in order, and each one says at the top what it does. The files without a number are older fixes.
+The changes are in `database/migrations`. The numbered files (`001` to `020`) are run in order, and each one says at the top what it does. The files without a number are older fixes.
 
 The first tables (such as `users`, `transport_requests` and `approvals`) were made directly in Supabase, so these files alone can't build an empty database. For a new copy, first take the structure from the existing one:
 
@@ -215,10 +215,14 @@ Main tables:
 
 Supabase makes no backups on its free plan, so our server makes one itself: once a day, kept for 30 days in the private storage folder `backups`. On Render's free plan the server sleeps when nobody uses the system; the backup is then made when it wakes up.
 
-- The Admin finds them at the bottom of **Export Data**, with **Download** and **Back up now**. Keep a copy somewhere else from time to time: if the Supabase project is lost, the backups in it are lost too.
+- The Admin finds them at the bottom of **Export Data**, with **Download** and **Back up now**. A backup made by hand never replaces the one of the day. Keep a copy somewhere else from time to time: if the Supabase project is lost, the backups in it are lost too.
 - A backup holds every table except the GPS points. Passwords, and the photos and receipts on Cloudinary, are not in it.
 
-To put lost records back, turn a downloaded backup into SQL and run that in Supabase's SQL editor:
+**To read a backup**, press **Excel** next to it, or **Read a downloaded file** for one from your computer. It becomes an Excel file with names in place of internal ids. This happens in the browser.
+
+**To put lost data back**, press **Put back lost data**. It compares a backup with the database, shows what is missing, and adds only what the Admin ticks. A record that exists is never changed or deleted. All of it is saved, or nothing. Users who come back have no password and choose a new one with "Forgot password".
+
+If the whole project is lost, or the backup is older than 30 days, turn the downloaded file into SQL and run that in Supabase's SQL editor. For users, make their logins first:
 
 ```bash
 cd server

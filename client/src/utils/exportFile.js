@@ -1,6 +1,7 @@
 // Saving a table as an Excel file and printing it, for Export Data and Audit Logs.
 // columns: [{ label, value(row, index), type, width, print }]
-//   type: 'date' ('2026-12-26' or a time), 'money', 'number' or text when left out
+//   type: 'date' ('2026-12-26' or a time), 'money', 'number' or text when left out; in Excel also
+//     'time', the date with the time in India
 //   print: the width in % on paper; without it the column is only in the Excel file
 
 import toast from 'react-hot-toast';
@@ -31,33 +32,42 @@ export const showValue = (value, type) => {
   return String(value);
 };
 
-/** Saves the rows as a real Excel file: dates and numbers can be sorted and added up there. */
-export const saveExcel = async (name, columns, rows) => {
-  const XLSX = await loadPart(() => import('xlsx'));
-  const cell = (value, type) => {
-    if (isEmpty(value)) return null;
-    if (type === 'date') {
-      const [y, m, d] = istDay(value).split('-').map(Number);
-      return { t: 'n', v: (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000, z: 'dd mmm yyyy' };
-    }
-    if (type === 'money') return { t: 'n', v: Number(value), z: '#,##0.00' };
-    if (type === 'number' && Number.isFinite(Number(value))) return { t: 'n', v: Number(value) };
-    return { t: 's', v: String(value).slice(0, 32767) }; // as text, so nothing runs as a formula
-  };
-  const book = XLSX.utils.book_new();
-  for (let from = 0; from < rows.length; from += SHEET_ROWS) {
-    const sheet = XLSX.utils.aoa_to_sheet([
-      columns.map((c) => ({ t: 's', v: c.label })),
-      ...rows.slice(from, from + SHEET_ROWS).map((row, i) => columns.map((c) => cell(c.value(row, from + i), c.type))),
-    ]);
-    sheet['!cols'] = columns.map((c) => ({ wch: c.width || Math.max(10, c.label.length + 2) }));
-    sheet['!autofilter'] = { ref: sheet['!ref'] };
-    XLSX.utils.book_append_sheet(book, sheet, from ? `Sheet ${from / SHEET_ROWS + 1}` : 'Report');
+const DAY = 86400000;
+const EXCEL_DAY_0 = Date.UTC(1899, 11, 30);
+
+const excelCell = (value, type) => {
+  if (isEmpty(value)) return null;
+  if (type === 'date') {
+    const [y, m, d] = istDay(value).split('-').map(Number);
+    return { t: 'n', v: (Date.UTC(y, m - 1, d) - EXCEL_DAY_0) / DAY, z: 'dd mmm yyyy' };
   }
-  const file = `${name}_${istDay()}.xlsx`;
+  if (type === 'time') return { t: 'n', v: (Date.parse(value) + 5.5 * 3600000 - EXCEL_DAY_0) / DAY, z: 'dd mmm yyyy hh:mm' }; // in India
+  if (type === 'money') return { t: 'n', v: Number(value), z: '#,##0.00' };
+  if (type === 'number' && Number.isFinite(Number(value))) return { t: 'n', v: Number(value) };
+  return { t: 's', v: String(value).slice(0, 32767) }; // as text, so nothing runs as a formula
+};
+
+/** Saves an Excel file with several sheets: [{ name, columns, rows }] */
+export const saveBook = async (file, sheets) => {
+  const XLSX = await loadPart(() => import('xlsx'));
+  const book = XLSX.utils.book_new();
+  sheets.forEach(({ name, columns, rows }) => {
+    for (let from = 0; from === 0 || from < rows.length; from += SHEET_ROWS) {
+      const sheet = XLSX.utils.aoa_to_sheet([
+        columns.map((c) => ({ t: 's', v: c.label })),
+        ...rows.slice(from, from + SHEET_ROWS).map((row, i) => columns.map((c) => excelCell(c.value(row, from + i), c.type))),
+      ]);
+      sheet['!cols'] = columns.map((c) => ({ wch: c.width || Math.max(10, c.label.length + 2) }));
+      sheet['!autofilter'] = { ref: sheet['!ref'] };
+      XLSX.utils.book_append_sheet(book, sheet, from ? `${name.slice(0, 25)} ${from / SHEET_ROWS + 1}` : name);
+    }
+  });
   XLSX.writeFile(book, file, { compression: true });
   return file;
 };
+
+/** Saves the rows as a real Excel file: dates and numbers can be sorted and added up there. */
+export const saveExcel = (name, columns, rows) => saveBook(`${name}_${istDay()}.xlsx`, [{ name: 'Report', columns, rows }]);
 
 /**
  * Prints the columns that have a `print` width, always as wide as the A4 page.

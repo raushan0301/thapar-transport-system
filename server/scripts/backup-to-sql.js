@@ -47,7 +47,8 @@ declare
 begin
   select string_agg(quote_ident(column_name), ', ') into cols from information_schema.columns
    where table_schema = 'public' and table_name = t and is_generated = 'NEVER' and data -> 0 ? column_name;
-  execute format('insert into public.%I (%s) overriding system value select %s from jsonb_populate_recordset(null::public.%I, $1) on conflict do nothing', t, cols, cols, t) using data;
+  execute format('insert into public.%I (%s) overriding system value select %s from jsonb_populate_recordset(null::public.%I, $1) on conflict (%I) do nothing', t, cols, cols, t,
+    case when t in ('request_bills', 'trip_otps') then 'request_id' else 'id' end) using data;
   get diagnostics n = row_count;
   return t || ': ' || n || ' put back';
 end;
