@@ -2,6 +2,18 @@ const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 const { RATE_LIMIT_WINDOW_MS, RATE_LIMIT_MAX_REQUESTS } = require('../config/constants');
 
+/**
+ * The network a visitor comes from. With IPv6 one home or office has a whole /64 block of
+ * addresses (the first four groups), so the block counts as one.
+ */
+const networkOf = (req) => {
+    const ip = (req.ip || '').replace(/^::ffff:/, '');
+    if (!ip.includes(':')) return ip;
+    const [front, back] = ip.split('::').map((part) => part.split(':').filter(Boolean));
+    const zeros = back ? Array(8 - front.length - back.length).fill('0') : [];
+    return [...front, ...zeros, ...(back || [])].slice(0, 4).join(':');
+};
+
 // Everyone on the campus network can share one public IP address, so limits are
 // counted per signed-in session rather than per IP. The key is a hash of the
 // session's token: it can't be guessed, so nobody can use up someone else's limit.
@@ -10,7 +22,7 @@ const sessionKey = (req) => {
     if (header && header.startsWith('Bearer ') && header.length > 20) {
         return 'session:' + crypto.createHash('sha256').update(header.slice(7)).digest('base64url');
     }
-    return 'ip:' + req.ip;
+    return 'network:' + networkOf(req);
 };
 
 const tooMany = (message) => ({
@@ -20,12 +32,14 @@ const tooMany = (message) => ({
 
 /**
  * Per person: each signed-in session gets its own allowance.
- * Requests without a sign-in share one allowance per IP address.
+ * Requests without a sign-in share one allowance per network. The wake-up call every page
+ * makes when it opens is left out: it must not use up what registering needs.
  */
 const perUserLimiter = rateLimit({
     windowMs: RATE_LIMIT_WINDOW_MS,
     max: RATE_LIMIT_MAX_REQUESTS,
     keyGenerator: sessionKey,
+    skip: (req) => req.path === '/v1/health',
     message: tooMany('Too many requests, please wait a few minutes and try again'),
     standardHeaders: true,
     legacyHeaders: false
@@ -33,11 +47,13 @@ const perUserLimiter = rateLimit({
 
 /**
  * Per network: a high ceiling so one address can't flood the server, for example
- * by sending made-up tokens. Set well above what a whole campus normally sends.
+ * by sending made-up tokens. Set well above what a whole campus normally sends: an open page
+ * makes about 45 requests in 15 minutes, so this is some 600 pages at the same time.
  */
 const perNetworkLimiter = rateLimit({
     windowMs: RATE_LIMIT_WINDOW_MS,
-    max: parseInt(process.env.RATE_LIMIT_NETWORK_MAX, 10) || 5000,
+    max: parseInt(process.env.RATE_LIMIT_NETWORK_MAX, 10) || 30000,
+    keyGenerator: networkOf,
     message: tooMany('Too many requests from this network, please try again later'),
     standardHeaders: false,
     legacyHeaders: false

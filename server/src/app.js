@@ -8,6 +8,7 @@ const compression = require('compression');
 const logger = require('./utils/logger');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
 const { apiLimiter, trackingLimiter } = require('./middleware/rateLimiter');
+const PROXIES = require('./config/proxies');
 const routes = require('./routes');
 const realtime = require('./realtime/socket');
 const trackingJob = require('./realtime/trackingJob');
@@ -16,8 +17,8 @@ const { PORT, FRONTEND_URL, NODE_ENV } = require('./config/constants');
 // Create Express app
 const app = express();
 
-// Trust the first proxy hop (Render sits the app behind a reverse proxy)
-app.set('trust proxy', 1);
+// Without this every visitor would seem to come from Render's own machines
+app.set('trust proxy', PROXIES);
 
 // Security middleware
 app.use(helmet());

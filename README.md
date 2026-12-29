@@ -176,9 +176,9 @@ Open http://localhost:3000.
 
 | Setting | Where | What it does | Default |
 | --- | --- | --- | --- |
-| `RATE_LIMIT_MAX_REQUESTS` | server | Requests allowed per signed-in person in one window | 300 |
+| `RATE_LIMIT_MAX_REQUESTS` | server | Requests allowed in one window per signed-in person, and per network for visitors who are not signed in | 300 |
 | `RATE_LIMIT_WINDOW_MS` | server | Length of that window | 15 minutes |
-| `RATE_LIMIT_NETWORK_MAX` | server | Requests allowed from one network in one window | 5000 |
+| `RATE_LIMIT_NETWORK_MAX` | server | Requests allowed from one network in one window. A whole campus can be one network | 30000 |
 | `RATE_LIMIT_TRACKING_MAX` | server | Location uploads allowed per driver in 15 minutes | 300 |
 | `MAX_FILE_SIZE` | server | Largest upload, in bytes | 5 MB |
 | `ALLOWED_FILE_TYPES` | server | Accepted uploads, separated by commas | JPG, PNG, PDF |
