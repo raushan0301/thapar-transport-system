@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import Loader from '../components/common/Loader';
+import loadPart from './loadPart';
 
-const RELOAD_KEY = 'ttms-chunk-reload';
+const RELOAD_KEY = 'ttms-chunk-reload'; // the file the page was reloaded for
 
 /**
  * A page that is downloaded only when needed.
@@ -15,10 +16,9 @@ const lazyPage = (importPage) => {
 
   const load = () => {
     if (!request) {
-      request = importPage().then(
+      request = loadPart(importPage).then(
         (module) => {
           Loaded = module.default;
-          sessionStorage.removeItem(RELOAD_KEY);
         },
         (error) => {
           request = null; // allow another attempt
@@ -40,9 +40,10 @@ const lazyPage = (importPage) => {
         () => mounted && setReady(true),
         (err) => {
           // The file is usually missing because a new version was deployed while this
-          // tab was open. Reload once to pick up the new version.
-          if (!sessionStorage.getItem(RELOAD_KEY)) {
-            sessionStorage.setItem(RELOAD_KEY, '1');
+          // tab was open. Reload to pick up the new version, but only once for each file.
+          const file = err.request || 'unknown';
+          if (sessionStorage.getItem(RELOAD_KEY) !== file) {
+            sessionStorage.setItem(RELOAD_KEY, file);
             window.location.reload();
           } else if (mounted) {
             setError(err);

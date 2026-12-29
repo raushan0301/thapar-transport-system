@@ -5,6 +5,7 @@
 
 import toast from 'react-hot-toast';
 import { escapeHtml } from './helpers';
+import loadPart from './loadPart';
 
 const IST = 'Asia/Kolkata';
 const SHEET_ROWS = 1000000; // an Excel sheet holds 1,048,576; more goes on a second sheet
@@ -32,7 +33,7 @@ export const showValue = (value, type) => {
 
 /** Saves the rows as a real Excel file: dates and numbers can be sorted and added up there. */
 export const saveExcel = async (name, columns, rows) => {
-  const XLSX = await import('xlsx');
+  const XLSX = await loadPart(() => import('xlsx'));
   const cell = (value, type) => {
     if (isEmpty(value)) return null;
     if (type === 'date') {

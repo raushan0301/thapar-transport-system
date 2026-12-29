@@ -6,11 +6,12 @@ import { NotificationProvider } from './context/NotificationContext';
 import AppRoutes from './routes/AppRoutes';
 import ScrollToTop from './components/common/ScrollToTop';
 import PendingConfirmation from './components/requests/PendingConfirmation';
+import loadPart from './utils/loadPart';
 
 // Driver-only parts (GPS sharing, app updates) are downloaded only for drivers and
 // inside the Android app, so everyone else's first load stays small.
-const DriverLocationSharing = lazy(() => import('./components/driver/DriverLocationSharing'));
-const AppUpdateNotice = lazy(() => import('./components/driver/AppUpdateNotice'));
+const DriverLocationSharing = lazy(() => loadPart(() => import('./components/driver/DriverLocationSharing')));
+const AppUpdateNotice = lazy(() => loadPart(() => import('./components/driver/AppUpdateNotice')));
 const inDriverApp = Boolean(window.Capacitor?.isNativePlatform?.());
 
 const DriverExtras = () => {

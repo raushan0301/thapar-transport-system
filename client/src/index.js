@@ -5,6 +5,7 @@ import App from './App';
 import warmUpApi from './utils/warmUpApi';
 
 warmUpApi();
+sessionStorage.removeItem('ttms-main-tries'); // this file has arrived, see public/index.html
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(

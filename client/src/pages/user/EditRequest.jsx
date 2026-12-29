@@ -14,6 +14,7 @@ import TripLocationPicker from '../../components/maps/TripLocationPicker';
 import { pinsToFields, fieldsToPins } from '../../utils/tripPins';
 import JourneyOptions, { emptyJourney, journeyToFields, fieldsToJourney, validateJourney } from '../../components/requests/JourneyOptions';
 import { stripDriverLog } from '../../utils/driverLog';
+import loadPart from '../../utils/loadPart';
 
 // Who sees a resubmitted request first, in words
 const FIRST_STEP = {
@@ -172,7 +173,7 @@ const EditRequest = () => {
             
             // Send notifications if resubmitting
             if (isResubmit) {
-                const { createNotification, notifyAdmins, notifyRegistrars } = await import('../../services/requestService');
+                const { createNotification, notifyAdmins, notifyRegistrars } = await loadPart(() => import('../../services/requestService'));
                 
                 if (updateData.current_status === 'pending_registrar') {
                     await notifyRegistrars({
