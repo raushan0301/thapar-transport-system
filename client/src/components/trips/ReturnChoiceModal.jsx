@@ -18,7 +18,7 @@ const ReturnChoiceModal = ({ outward, back, advice, onChoose, onClose }) => {
     },
   ];
   const suggestion = advice && (advice.overnight
-    ? "The return is on a later day, so it's your call. The night charge applies if the car stays."
+    ? "The return is on a later day, so it's your call."
     : `Suggested: ${advice.wait ? 'Outward + wait' : 'Outward only'}, because ${advice.reason}.`);
 
   return (

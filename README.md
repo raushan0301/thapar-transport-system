@@ -86,7 +86,7 @@ flowchart LR
 - If the Admin corrects a meter reading, the billed distance follows it.
 - **Amounts in rupees are for the Admin only.** The requester confirms the distance and is never shown the bill. The database keeps bills in a table of their own, `request_bills`, that only the Admin can read.
 - If no passenger travelled, the car's distance is recorded but not billed.
-- Only the rate per km is used. The other charges on the Rate Settings page are not added to a bill yet.
+- The rate per km is the only price. There is no minimum, night or waiting charge. It is taken when the requester confirms the trip.
 
 ## Built with
 

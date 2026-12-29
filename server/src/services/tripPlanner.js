@@ -373,13 +373,13 @@ const waitAdvice = async (outLeg, returnLeg) => {
     const km = m.km[0][1];
     const arrive = outLeg.at.getTime() + m.min[0][1] * MINUTE;
     const gapHours = Math.max(0, (returnLeg.at.getTime() - arrive) / (60 * MINUTE));
-    // A return on a later day: the Transport Office decides (a night stay adds the night charge)
+    // A return on a later day: the Transport Office decides
     const sameDay = outLeg.at.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
         === returnLeg.at.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     if (!sameDay) {
         return {
             wait: null, overnight: true, gap_hours: round2(gapHours), km: round2(km),
-            reason: 'overnight: your call; the night charge applies if the car stays',
+            reason: 'the return is on a later day',
         };
     }
     const wait = gapHours <= RULES.WAIT_MAX_GAP_HOURS || km >= RULES.WAIT_MIN_KM;

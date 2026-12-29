@@ -85,29 +85,3 @@ export const validateVehicle = (formData) => {
 
   return errors;
 };
-
-export const validateRateSettings = (formData) => {
-  const errors = {};
-
-  if (!formData.diesel_car_rate || formData.diesel_car_rate <= 0) {
-    errors.diesel_car_rate = 'Diesel car rate must be greater than 0';
-  }
-
-  if (!formData.petrol_car_rate || formData.petrol_car_rate <= 0) {
-    errors.petrol_car_rate = 'Petrol car rate must be greater than 0';
-  }
-
-  if (!formData.bus_student_rate || formData.bus_student_rate <= 0) {
-    errors.bus_student_rate = 'Bus student rate must be greater than 0';
-  }
-
-  if (!formData.bus_other_rate || formData.bus_other_rate <= 0) {
-    errors.bus_other_rate = 'Bus other rate must be greater than 0';
-  }
-
-  if (!formData.night_charge || formData.night_charge < 0) {
-    errors.night_charge = 'Night charge cannot be negative';
-  }
-
-  return errors;
-};
